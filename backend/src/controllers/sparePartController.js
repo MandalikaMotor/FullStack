@@ -26,7 +26,9 @@ const validData = (data) => {
 };
 
 const validId = (id) =>
-  Number.isSafeInteger(id) && id > 0;
+  Number.isSafeInteger(id) &&
+  id > 0 &&
+  id <= 2147483647;
 
 // Menampilkan daftar suku cadang
 const getSpareParts = async (req, res) => {
@@ -43,6 +45,8 @@ const getSpareParts = async (req, res) => {
         category AS kategori,
         selling_price AS harga,
         stock AS stok,
+        reserved_stock AS stokReservasi,
+        (stock - reserved_stock) AS stokTersedia,
         minimum_stock AS minStok
         ${purchaseField}
       FROM spare_parts
@@ -95,8 +99,9 @@ const createSparePart = async (req, res) => {
     const [result] = await connection.execute(
       `INSERT INTO spare_parts
       (sku, name, category, purchase_price,
-       selling_price, stock, minimum_stock)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       selling_price, stock, reserved_stock,
+       minimum_stock)
+      VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
       [
         kode,
         data.nama.trim(),
@@ -172,7 +177,8 @@ const updateSparePart = async (req, res) => {
     await connection.beginTransaction();
 
     const [rows] = await connection.execute(
-      `SELECT stock FROM spare_parts
+      `SELECT stock, reserved_stock
+       FROM spare_parts
        WHERE id = ? AND is_active = TRUE
        FOR UPDATE`,
       [id]
@@ -188,6 +194,7 @@ const updateSparePart = async (req, res) => {
     }
 
     const oldStock = rows[0].stock;
+    const reservedStock = rows[0].reserved_stock;
 
     if (oldStock !== data.stokSebelumnya) {
       await connection.rollback();
@@ -195,6 +202,15 @@ const updateSparePart = async (req, res) => {
       return res.status(409).json({
         success: false,
         message: 'Stok sudah berubah. Muat ulang data terlebih dahulu'
+      });
+    }
+
+    if (data.stok < reservedStock) {
+      await connection.rollback();
+
+      return res.status(409).json({
+        success: false,
+        message: 'Stok tidak boleh lebih kecil dari stok reservasi'
       });
     }
 
@@ -281,7 +297,8 @@ const restockSparePart = async (req, res) => {
     await connection.beginTransaction();
 
     const [rows] = await connection.execute(
-      `SELECT stock FROM spare_parts
+      `SELECT stock, reserved_stock
+       FROM spare_parts
        WHERE id = ? AND is_active = TRUE
        FOR UPDATE`,
       [id]
@@ -297,6 +314,7 @@ const restockSparePart = async (req, res) => {
     }
 
     const newStock = rows[0].stock + quantity;
+    const reservedStock = rows[0].reserved_stock;
 
     if (newStock > 2147483647) {
       await connection.rollback();
@@ -332,7 +350,9 @@ const restockSparePart = async (req, res) => {
     return res.json({
       success: true,
       message: 'Restok berhasil',
-      stok: newStock
+      stok: newStock,
+      stokReservasi: reservedStock,
+      stokTersedia: newStock - reservedStock
     });
 
   } catch (error) {
@@ -361,20 +381,47 @@ const deleteSparePart = async (req, res) => {
     });
   }
 
+  let connection;
+
   try {
-    const [result] = await db.execute(
-      `UPDATE spare_parts
-       SET is_active = FALSE
-       WHERE id = ? AND is_active = TRUE`,
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    const [rows] = await connection.execute(
+      `SELECT reserved_stock
+       FROM spare_parts
+       WHERE id = ? AND is_active = TRUE
+       FOR UPDATE`,
       [id]
     );
 
-    if (result.affectedRows === 0) {
+    if (rows.length === 0) {
+      await connection.rollback();
+
       return res.status(404).json({
         success: false,
         message: 'Suku cadang tidak ditemukan'
       });
     }
+
+    if (rows[0].reserved_stock > 0) {
+      await connection.rollback();
+
+      return res.status(409).json({
+        success: false,
+        message: 'Suku cadang masih memiliki reservasi aktif'
+      });
+    }
+
+    await connection.execute(
+      `UPDATE spare_parts
+       SET is_active = FALSE
+       WHERE id = ? AND is_active = TRUE
+       AND reserved_stock = 0`,
+      [id]
+    );
+
+    await connection.commit();
 
     return res.json({
       success: true,
@@ -382,12 +429,17 @@ const deleteSparePart = async (req, res) => {
     });
 
   } catch (error) {
+    if (connection) await connection.rollback();
+
     console.error('Delete spare part error:', error.message);
 
     return res.status(500).json({
       success: false,
       message: 'Gagal menonaktifkan suku cadang'
     });
+
+  } finally {
+    if (connection) connection.release();
   }
 };
 

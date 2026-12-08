@@ -43,17 +43,17 @@ CREATE TABLE IF NOT EXISTS spare_parts (
     sku VARCHAR(50) NOT NULL UNIQUE,
     name VARCHAR(150) NOT NULL,
     category VARCHAR(100),
-    purchase_price DECIMAL(15,2) NOT NULL
-        CHECK (purchase_price >= 0),
-    selling_price DECIMAL(15,2) NOT NULL
-        CHECK (selling_price >= 0),
+    purchase_price DECIMAL(15,2) NOT NULL CHECK (purchase_price >= 0),
+    selling_price DECIMAL(15,2) NOT NULL CHECK (selling_price >= 0),
     stock INT NOT NULL DEFAULT 0 CHECK (stock >= 0),
-    minimum_stock INT NOT NULL DEFAULT 0
-        CHECK (minimum_stock >= 0),
+    reserved_stock INT NOT NULL DEFAULT 0,
+    minimum_stock INT NOT NULL DEFAULT 0 CHECK (minimum_stock >= 0),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ON UPDATE CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT chk_reserved_stock
+        CHECK (reserved_stock >= 0 AND reserved_stock <= stock)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS stock_movements (
@@ -68,4 +68,98 @@ CREATE TABLE IF NOT EXISTS stock_movements (
         REFERENCES spare_parts(id),
     FOREIGN KEY (user_id)
         REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS transactions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    invoice_number VARCHAR(100) NOT NULL UNIQUE,
+    cashier_id INT NOT NULL,
+    customer_name VARCHAR(150),
+    customer_phone VARCHAR(20),
+    motorcycle VARCHAR(150),
+    license_plate VARCHAR(20),
+    mechanic_name VARCHAR(100),
+
+    subtotal DECIMAL(15,2) NOT NULL DEFAULT 0,
+    discount DECIMAL(15,2) NOT NULL DEFAULT 0,
+    total_amount DECIMAL(15,2) NOT NULL DEFAULT 0,
+
+    payment_method ENUM(
+        'cash', 'qris', 'virtual_account'
+    ) NOT NULL,
+
+    payment_status ENUM(
+        'pending', 'paid', 'failed', 'cancelled'
+    ) NOT NULL DEFAULT 'pending',
+
+    cash_received DECIMAL(15,2) DEFAULT NULL,
+    change_amount DECIMAL(15,2) DEFAULT NULL,
+
+    payment_id INT DEFAULT NULL UNIQUE,
+    paid_at DATETIME DEFAULT NULL,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (cashier_id)
+        REFERENCES users(id),
+
+    FOREIGN KEY (payment_id)
+        REFERENCES payments(id),
+
+    CHECK (subtotal >= 0),
+    CHECK (discount >= 0 AND discount <= subtotal),
+    CHECK (total_amount = subtotal - discount),
+    CHECK (cash_received IS NULL OR cash_received >= 0),
+    CHECK (change_amount IS NULL OR change_amount >= 0)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE IF NOT EXISTS transaction_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    transaction_id INT NOT NULL,
+
+    item_type ENUM(
+        'service', 'manual_service', 'spare_part'
+    ) NOT NULL,
+
+    service_id INT DEFAULT NULL,
+    spare_part_id INT DEFAULT NULL,
+
+    item_name VARCHAR(150) NOT NULL,
+    quantity INT NOT NULL,
+    unit_price DECIMAL(15,2) NOT NULL,
+    unit_cost DECIMAL(15,2) DEFAULT NULL,
+    subtotal DECIMAL(15,2) NOT NULL,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (transaction_id)
+        REFERENCES transactions(id),
+
+    FOREIGN KEY (service_id)
+        REFERENCES services(id),
+
+    FOREIGN KEY (spare_part_id)
+        REFERENCES spare_parts(id),
+
+    CHECK (quantity > 0),
+    CHECK (unit_price >= 0),
+    CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    CHECK (subtotal = quantity * unit_price),
+
+    CHECK (
+        (item_type = 'service'
+            AND service_id IS NOT NULL
+            AND spare_part_id IS NULL)
+        OR
+        (item_type = 'manual_service'
+            AND service_id IS NULL
+            AND spare_part_id IS NULL)
+        OR
+        (item_type = 'spare_part'
+            AND spare_part_id IS NOT NULL
+            AND service_id IS NULL)
+    )
 ) ENGINE=InnoDB;
