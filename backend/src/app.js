@@ -4,8 +4,10 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 
-// Import routes pembayaran
+// Import routes
 const paymentRoutes = require('./routes/paymentRoutes');
+const authRoutes = require('./routes/authRoutes');
+const userRoutes = require('./routes/userRoutes');
 
 const app = express();
 
@@ -22,6 +24,12 @@ app.get('/', (req, res) => {
 
 // Route pembayaran
 app.use('/api/payments', paymentRoutes);
+
+// Route authentication
+app.use('/api/auth', authRoutes);
+
+// Route manajemen pengguna
+app.use('/api/users', userRoutes);
 
 const PORT = process.env.PORT || 3000;
 
