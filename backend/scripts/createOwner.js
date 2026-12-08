@@ -1,4 +1,3 @@
-
 require('dotenv').config();
 
 const db = require('../src/config/db');
@@ -7,11 +6,14 @@ const bcrypt = require('bcryptjs');
 const createOwner = async () => {
   try {
     const name = 'Owner Mandalika Motor';
-    const email = process.env.OWNER_EMAIL;
+    const username = process.env.OWNER_USERNAME
+      ?.trim().toLowerCase();
+
     const password = process.env.OWNER_PASSWORD;
 
     if (
-      !email ||
+      !username ||
+      !/^[a-z0-9._]{3,50}$/.test(username) ||
       !password ||
       password.length < 12 ||
       Buffer.byteLength(password, 'utf8') > 72
@@ -20,12 +22,12 @@ const createOwner = async () => {
     }
 
     const [users] = await db.execute(
-      'SELECT id FROM users WHERE email = ?',
-      [email.trim().toLowerCase()]
+      'SELECT id FROM users WHERE username = ?',
+      [username]
     );
 
     if (users.length > 0) {
-      console.log('Email sudah terdaftar');
+      console.log('Username sudah terdaftar');
       return;
     }
 
@@ -33,9 +35,9 @@ const createOwner = async () => {
 
     await db.execute(
       `INSERT INTO users
-      (name, email, password_hash, role, status)
+      (name, username, password_hash, role, status)
       VALUES (?, ?, ?, 'owner', 'active')`,
-      [name, email.trim().toLowerCase(), passwordHash]
+      [name, username, passwordHash]
     );
 
     console.log('Akun Owner berhasil dibuat!');

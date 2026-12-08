@@ -1,38 +1,63 @@
-
 const db = require('../config/db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-// Registrasi akun kasir
+// Registrasi akun Kasir
 const register = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const {
+      fullName,
+      username,
+      whatsapp,
+      password,
+      confirmPassword,
+      role = 'kasir'
+    } = req.body || {};
+
+    if (role !== 'kasir') {
+      return res.status(403).json({
+        success: false,
+        message: 'Pendaftaran publik hanya untuk akun Kasir'
+      });
+    }
 
     if (
-      typeof name !== 'string' ||
-      typeof email !== 'string' ||
+      typeof fullName !== 'string' ||
+      typeof username !== 'string' ||
+      typeof whatsapp !== 'string' ||
       typeof password !== 'string' ||
-      !name.trim() ||
-      !email.trim() ||
+      !fullName.trim() ||
+      fullName.trim().length > 100 ||
       password.length < 8 ||
       Buffer.byteLength(password, 'utf8') > 72
     ) {
       return res.status(400).json({
         success: false,
-        message: 'Data tidak valid atau password kurang dari 8 karakter'
+        message: 'Data registrasi tidak valid'
       });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedUsername = username.trim().toLowerCase();
+    const normalizedWhatsapp = whatsapp.replace(/[\s-]/g, '');
 
-    if (
-      name.trim().length > 100 ||
-      normalizedEmail.length > 150 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
-    ) {
+    if (!/^[a-z0-9._]{3,50}$/.test(normalizedUsername)) {
       return res.status(400).json({
         success: false,
-        message: 'Nama atau email tidak valid'
+        message: 'Username harus terdiri dari 3-50 karakter yang valid'
+      });
+    }
+
+    if (!/^(?:\+62|62|08)\d{8,12}$/.test(normalizedWhatsapp)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nomor WhatsApp tidak valid'
+      });
+    }
+
+    if (password !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Konfirmasi kata sandi tidak sesuai'
       });
     }
 
@@ -40,9 +65,14 @@ const register = async (req, res) => {
 
     await db.execute(
       `INSERT INTO users
-      (name, email, password_hash, role, status)
-      VALUES (?, ?, ?, 'kasir', 'pending')`,
-      [name.trim(), normalizedEmail, passwordHash]
+      (name, username, whatsapp, password_hash, role, status)
+      VALUES (?, ?, ?, ?, 'kasir', 'pending')`,
+      [
+        fullName.trim(),
+        normalizedUsername,
+        normalizedWhatsapp,
+        passwordHash
+      ]
     );
 
     return res.status(201).json({
@@ -54,7 +84,7 @@ const register = async (req, res) => {
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({
         success: false,
-        message: 'Email sudah terdaftar'
+        message: 'Username sudah terdaftar'
       });
     }
 
@@ -70,30 +100,31 @@ const register = async (req, res) => {
 // Login Owner dan Kasir
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { username, password, role } = req.body || {};
 
     if (
-      typeof email !== 'string' ||
+      typeof username !== 'string' ||
       typeof password !== 'string' ||
-      !email.trim() ||
+      !username.trim() ||
+      username.trim().length > 50 ||
       !password ||
       Buffer.byteLength(password, 'utf8') > 72
     ) {
       return res.status(400).json({
         success: false,
-        message: 'Email dan password tidak valid'
+        message: 'Username dan password tidak valid'
       });
     }
 
     const [users] = await db.execute(
-      'SELECT * FROM users WHERE email = ?',
-      [email.trim().toLowerCase()]
+      'SELECT * FROM users WHERE username = ?',
+      [username.trim().toLowerCase()]
     );
 
     if (users.length === 0) {
       return res.status(401).json({
         success: false,
-        message: 'Email atau password salah'
+        message: 'Username atau password salah'
       });
     }
 
@@ -107,7 +138,7 @@ const login = async (req, res) => {
     if (!validPassword) {
       return res.status(401).json({
         success: false,
-        message: 'Email atau password salah'
+        message: 'Username atau password salah'
       });
     }
 
@@ -115,6 +146,13 @@ const login = async (req, res) => {
       return res.status(403).json({
         success: false,
         message: 'Akun belum aktif atau belum disetujui Owner'
+      });
+    }
+
+    if (role !== undefined && role !== user.role) {
+      return res.status(403).json({
+        success: false,
+        message: 'Role yang dipilih tidak sesuai dengan akun'
       });
     }
 
@@ -137,8 +175,10 @@ const login = async (req, res) => {
       user: {
         id: user.id,
         name: user.name,
-        email: user.email,
-        role: user.role
+        username: user.username,
+        whatsapp: user.whatsapp,
+        role: user.role,
+        status: user.status
       }
     });
 

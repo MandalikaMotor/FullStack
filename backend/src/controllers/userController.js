@@ -5,7 +5,7 @@ const db = require('../config/db');
 const getCashiers = async (req, res) => {
   try {
     const [users] = await db.execute(
-      `SELECT id, name, email, role, status, created_at
+    `SELECT id, name, username, whatsapp, role, status, created_at
        FROM users
        WHERE role = 'kasir'
        ORDER BY created_at DESC`

@@ -30,7 +30,7 @@ const authenticate = async (req, res, next) => {
 
   try {
     const [users] = await db.execute(
-      'SELECT id, name, email, role, status FROM users WHERE id = ?',
+      'SELECT id, name, username, whatsapp, role, status FROM users WHERE id = ?',
       [decoded.id]
     );
 
