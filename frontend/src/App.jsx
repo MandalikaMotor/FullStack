@@ -1,122 +1,128 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import {
+  LayoutGrid,
+  Receipt,
+  Clock,
+  Box,
+  BarChart2,
+  Users,
+  Sparkles,
+  Settings,
+} from 'lucide-react';
+import ProtectedRoute from './components/ProtectedRoute';
+import DashboardLayout from './layouts/DashboardLayout';
+import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
+import TransaksiKasir from './pages/shared/TransaksiKasir';
+import RiwayatTransaksi from './pages/shared/RiwayatTransaksi';
+import StokSparepart from './pages/shared/StokSparepart';
+import LaporanTransaksi from './pages/shared/LaporanTransaksi';
+import DashboardOwner from './pages/owner/DashboardOwner';
+import KelolaAkunKasir from './pages/owner/KelolaAkunKasir';
+import DeteksiAnomali from './pages/owner/DeteksiAnomali';
+import Pengaturan from './pages/owner/Pengaturan';
 
-function App() {
-  const [count, setCount] = useState(0)
+const ANOMALY_STORAGE_KEY = 'mandalika_owner_anomalies_v2';
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+function getPendingAnomalyCount() {
+  try {
+    const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
+    if (!raw) return 5;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return 0;
+    return parsed.filter((item) => item.status === 'Belum Ditinjau').length;
+  } catch {
+    return 0;
+  }
 }
 
-export default App
+const kasirMenus = [
+  { label: 'Main Dashboard', path: '/kasir/dashboard', icon: LayoutGrid },
+  { label: 'Pembayaran Kasir', path: '/kasir/transaksi', icon: Receipt },
+  { label: 'Riwayat Transaksi', path: '/riwayat', icon: Clock },
+  { label: 'Suku Cadang', path: '/stok', icon: Box },
+  { label: 'Laporan Transaksi', path: '/laporan', icon: BarChart2 },
+];
+
+function RoleAwareLayout({ anomalyBadge }) {
+  const user = JSON.parse(localStorage.getItem('user'));
+  const isOwner = user?.role === 'owner';
+
+  const ownerMenus = [
+    { label: 'Main Dashboard', path: '/owner/dashboard', icon: LayoutGrid },
+    { label: 'Pembayaran Kasir', path: '/kasir/transaksi', icon: Receipt },
+    { label: 'Riwayat Transaksi', path: '/riwayat', icon: Clock },
+    { label: 'Suku Cadang', path: '/stok', icon: Box },
+    { label: 'Laporan Transaksi', path: '/laporan', icon: BarChart2 },
+    { label: 'Kelola Akun Kasir', path: '/owner/akun', icon: Users },
+    {
+      label: 'Deteksi Anomali',
+      path: '/owner/anomali',
+      icon: Sparkles,
+      badge: anomalyBadge,
+    },
+    { label: 'Pengaturan', path: '/owner/pengaturan', icon: Settings },
+  ];
+
+  return (
+    <DashboardLayout
+      roleLabel={isOwner ? 'Owner' : 'Kasir'}
+      menus={isOwner ? ownerMenus : kasirMenus}
+    />
+  );
+}
+
+export default function App() {
+  const [anomalyBadge, setAnomalyBadge] = useState(() => getPendingAnomalyCount());
+
+  useEffect(() => {
+    const syncBadge = () => {
+      setAnomalyBadge(getPendingAnomalyCount());
+    };
+
+    syncBadge();
+    window.addEventListener('storage', syncBadge);
+    window.addEventListener('anomalies-updated', syncBadge);
+
+    const interval = setInterval(syncBadge, 1000);
+    return () => {
+      window.removeEventListener('storage', syncBadge);
+      window.removeEventListener('anomalies-updated', syncBadge);
+      clearInterval(interval);
+    };
+  }, []);
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* Rute Publik */}
+        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+
+        {/* Satu Layout Persisten untuk Semua Halaman Terproteksi */}
+        <Route element={<ProtectedRoute allowedRoles={['kasir', 'owner']} />}>
+          <Route element={<RoleAwareLayout anomalyBadge={anomalyBadge} />}>
+            <Route path="/kasir/dashboard" element={<DashboardOwner />} />
+            <Route path="/kasir/transaksi" element={<TransaksiKasir />} />
+            <Route path="/riwayat" element={<RiwayatTransaksi />} />
+            <Route path="/stok" element={<StokSparepart />} />
+            <Route path="/laporan" element={<LaporanTransaksi />} />
+
+            {/* Rute Khusus Owner */}
+            <Route element={<ProtectedRoute allowedRoles={['owner']} />}>
+              <Route path="/owner/dashboard" element={<DashboardOwner />} />
+              <Route path="/owner/akun" element={<KelolaAkunKasir />} />
+              <Route path="/owner/anomali" element={<DeteksiAnomali />} />
+              <Route path="/owner/pengaturan" element={<Pengaturan />} />
+            </Route>
+          </Route>
+        </Route>
+
+        {/* Fallback rute tidak dikenal */}
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
