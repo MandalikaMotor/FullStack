@@ -1,0 +1,14 @@
+CREATE DATABASE IF NOT EXISTS mandalika_motor;
+
+USE mandalika_motor;
+
+CREATE TABLE IF NOT EXISTS payments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id VARCHAR(100) NOT NULL UNIQUE,
+    gross_amount DECIMAL(15,2) NOT NULL,
+    payment_type VARCHAR(50) DEFAULT NULL,
+    transaction_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP
+);
