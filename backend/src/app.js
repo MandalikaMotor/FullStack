@@ -1,4 +1,3 @@
-
 require('dotenv').config();
 
 const express = require('express');
@@ -11,6 +10,7 @@ const userRoutes = require('./routes/userRoutes');
 const sparePartRoutes = require('./routes/sparePartRoutes');
 const serviceRoutes = require('./routes/serviceRoutes');
 const transactionRoutes = require('./routes/transactionRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
 
 const app = express();
 
@@ -33,9 +33,18 @@ app.use('/api/auth', authRoutes);
 
 // Route manajemen pengguna
 app.use('/api/users', userRoutes);
+
+// Route manajemen spare part
 app.use('/api/spare-parts', sparePartRoutes);
+
+// Route katalog servis
 app.use('/api/services', serviceRoutes);
+
+// Route transaksi
 app.use('/api/transactions', transactionRoutes);
+
+// Route dashboard
+app.use('/api/dashboard', dashboardRoutes);
 
 const PORT = process.env.PORT || 3000;
 
