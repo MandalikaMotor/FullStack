@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 
@@ -8,8 +7,31 @@ const {
   paymentNotification
 } = require('../controllers/paymentController');
 
-router.post('/create', createPayment);
-router.get('/status/:orderId', getPaymentStatus);
-router.post('/notification', paymentNotification);
+const {
+  authenticate,
+  authorize
+} = require('../middleware/authMiddleware');
+
+// Endpoint pembayaran lama dinonaktifkan
+router.post(
+  '/create',
+  authenticate,
+  authorize('kasir'),
+  createPayment
+);
+
+// Cek status pembayaran
+router.get(
+  '/status/:orderId',
+  authenticate,
+  authorize('owner', 'kasir'),
+  getPaymentStatus
+);
+
+// Notifikasi langsung dari Midtrans
+router.post(
+  '/notification',
+  paymentNotification
+);
 
 module.exports = router;

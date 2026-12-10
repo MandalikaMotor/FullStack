@@ -1,152 +1,166 @@
-
-const snap = require('../config/midtrans');
 const db = require('../config/db');
-const { randomUUID } = require('crypto');
+const { createHash, timingSafeEqual } = require('crypto');
+const { settlePayment } = require('../services/paymentSettlementService');
 
-// Membuat transaksi pembayaran
+// Pembuatan pembayaran harus melalui transaksi kasir
 const createPayment = async (req, res) => {
-  try {
-    const { gross_amount } = req.body;
+  return res.status(410).json({
+    success: false,
+    message: 'Gunakan API transaksi kasir untuk membuat pembayaran'
+  });
+};
 
-    if (!Number.isSafeInteger(gross_amount) || gross_amount <= 0) {
-      return res.status(400).json({
+// Mengecek kepemilikan transaksi
+const findPayment = async (orderId, user) => {
+  const [payments] = await db.execute(
+    `SELECT
+        p.id,
+        p.order_id,
+        p.gross_amount,
+        p.snap_token,
+        p.redirect_url,
+        t.id AS transaction_id,
+        t.cashier_id
+     FROM payments p
+     INNER JOIN transactions t
+       ON t.payment_id = p.id
+     WHERE p.order_id = ?`,
+    [orderId]
+  );
+
+  if (payments.length === 0) {
+    return null;
+  }
+
+  const payment = payments[0];
+
+  if (
+    user.role !== 'owner' &&
+    payment.cashier_id !== user.id
+  ) {
+    return null;
+  }
+
+  return payment;
+};
+
+// Mengecek dan memperbarui status pembayaran
+const getPaymentStatus = async (req, res) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({
         success: false,
-        message: 'Nominal pembayaran tidak valid'
+        message: 'Autentikasi diperlukan'
       });
     }
 
-    const orderId = `MM-${randomUUID()}`;
+    const { orderId } = req.params;
 
-    const parameter = {
-      transaction_details: {
-        order_id: orderId,
-        gross_amount: gross_amount
-      }
-    };
+    const payment = await findPayment(orderId, req.user);
 
-    // Membuat transaksi di Midtrans
-    const transaction = await snap.createTransaction(parameter);
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Pembayaran tidak ditemukan'
+      });
+    }
 
-    // Menyimpan transaksi ke database
-    await db.execute(
-      `INSERT INTO payments
-        (order_id, gross_amount, transaction_status)
-       VALUES (?, ?, ?)`,
-      [orderId, gross_amount, 'pending']
-    );
+    const result = await settlePayment(orderId);
 
     return res.status(200).json({
       success: true,
-      message: 'Transaksi Midtrans berhasil dibuat',
-      order_id: orderId,
-      token: transaction.token,
-      redirect_url: transaction.redirect_url
+      ...result,
+      gross_amount: Number(payment.gross_amount),
+      token: payment.snap_token,
+      redirect_url: payment.redirect_url
     });
 
   } catch (error) {
-    console.error('Create payment error:', error.message);
+    console.error(
+      'Payment status error:',
+      error.message
+    );
 
-    return res.status(500).json({
+    return res.status(503).json({
       success: false,
-      message: 'Gagal membuat transaksi pembayaran'
+      message: 'Status pembayaran belum dapat diverifikasi'
     });
   }
 };
 
-// Mengecek status pembayaran
-const getPaymentStatus = async (req, res) => {
-  try {
-    const { orderId } = req.params;
+// Validasi signature notifikasi Midtrans
+const isValidSignature = (body) => {
+  const {
+    order_id,
+    status_code,
+    gross_amount,
+    signature_key
+  } = body || {};
 
-    const transaction = await snap.transaction.status(orderId);
+  const serverKey = process.env.MIDTRANS_SERVER_KEY;
 
-    return res.status(200).json({
-      success: true,
-      order_id: transaction.order_id,
-      transaction_status: transaction.transaction_status,
-      payment_type: transaction.payment_type,
-      gross_amount: transaction.gross_amount
-    });
-
-  } catch (error) {
-    console.error('Payment status error:', error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: 'Gagal mendapatkan status pembayaran'
-    });
+  if (
+    !serverKey ||
+    typeof order_id !== 'string' ||
+    typeof status_code !== 'string' ||
+    typeof gross_amount !== 'string' ||
+    typeof signature_key !== 'string' ||
+    !/^[a-f0-9]{128}$/i.test(signature_key)
+  ) {
+    return false;
   }
+
+  const expectedSignature = createHash('sha512')
+    .update(
+      order_id +
+      status_code +
+      gross_amount +
+      serverKey
+    )
+    .digest('hex');
+
+  return timingSafeEqual(
+    Buffer.from(expectedSignature, 'hex'),
+    Buffer.from(signature_key, 'hex')
+  );
 };
 
 // Menerima notifikasi pembayaran Midtrans
 const paymentNotification = async (req, res) => {
   try {
+    if (!isValidSignature(req.body)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Signature Midtrans tidak valid'
+      });
+    }
+
     const { order_id } = req.body;
 
-    if (typeof order_id !== 'string' || !order_id.startsWith('MM-')) {
+    if (
+      !order_id.startsWith('MM-') ||
+      order_id.length > 100
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Order ID tidak valid'
       });
     }
 
-    // Memastikan transaksi tersedia di database
-    const [payments] = await db.execute(
-      'SELECT * FROM payments WHERE order_id = ?',
-      [order_id]
-    );
-
-    if (payments.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Transaksi tidak ditemukan'
-      });
-    }
-
-    // Verifikasi status langsung ke Midtrans
-    const transaction = await snap.transaction.status(order_id);
-
-    // Memastikan Order ID dan nominal sesuai
-    if (
-      transaction.order_id !== order_id ||
-      Number(transaction.gross_amount) !==
-      Number(payments[0].gross_amount)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Data pembayaran tidak sesuai'
-      });
-    }
-
-    // Memperbarui status pembayaran di database
-    await db.execute(
-      `UPDATE payments
-       SET transaction_status = ?, payment_type = ?
-       WHERE order_id = ?`,
-      [
-        transaction.transaction_status,
-        transaction.payment_type || null,
-        order_id
-      ]
-    );
-
-    console.log('Status pembayaran diperbarui:', {
-      order_id: transaction.order_id,
-      transaction_status: transaction.transaction_status,
-      payment_type: transaction.payment_type,
-      gross_amount: transaction.gross_amount
-    });
+    // Status tetap diverifikasi langsung ke Midtrans
+    const result = await settlePayment(order_id);
 
     return res.status(200).json({
       success: true,
-      message: 'Status pembayaran berhasil diperbarui',
-      order_id: transaction.order_id,
-      transaction_status: transaction.transaction_status,
-      payment_type: transaction.payment_type || null
+      message: 'Notifikasi pembayaran berhasil diproses',
+      ...result
     });
 
   } catch (error) {
-    console.error('Webhook error:', error.message);
+    console.error(
+      'Payment notification error:',
+      error.message
+    );
 
     return res.status(500).json({
       success: false,
