@@ -11,6 +11,7 @@ const sparePartRoutes = require('./routes/sparePartRoutes');
 const serviceRoutes = require('./routes/serviceRoutes');
 const transactionRoutes = require('./routes/transactionRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
+const reportRoutes = require('./routes/reportRoutes');
 
 const app = express();
 
@@ -45,6 +46,9 @@ app.use('/api/transactions', transactionRoutes);
 
 // Route dashboard
 app.use('/api/dashboard', dashboardRoutes);
+
+// Route laporan keuangan
+app.use('/api/reports', reportRoutes);
 
 const PORT = process.env.PORT || 3000;
 
