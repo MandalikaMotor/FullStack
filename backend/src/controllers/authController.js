@@ -38,6 +38,7 @@ const register = async (req, res) => {
     }
 
     const normalizedUsername = username.trim().toLowerCase();
+
     const normalizedWhatsapp = whatsapp.replace(/[\s-]/g, '');
 
     if (!/^[a-z0-9._]{3,50}$/.test(normalizedUsername)) {
@@ -117,7 +118,18 @@ const login = async (req, res) => {
     }
 
     const [users] = await db.execute(
-      'SELECT * FROM users WHERE username = ?',
+      `SELECT
+        id,
+        name,
+        username,
+        whatsapp,
+        password_hash,
+        role,
+        status,
+        token_version
+       FROM users
+       WHERE username = ?
+       AND deleted_at IS NULL`,
       [username.trim().toLowerCase()]
     );
 
@@ -142,13 +154,21 @@ const login = async (req, res) => {
       });
     }
 
+    // Validasi status akun
     if (user.status !== 'active') {
+      const messages = {
+        pending: 'Akun belum aktif atau belum disetujui Owner',
+        rejected: 'Pendaftaran akun ditolak oleh Owner',
+        inactive: 'Akun dinonaktifkan oleh Owner'
+      };
+
       return res.status(403).json({
         success: false,
-        message: 'Akun belum aktif atau belum disetujui Owner'
+        message: messages[user.status] || 'Akun tidak aktif'
       });
     }
 
+    // Validasi role
     if (role !== undefined && role !== user.role) {
       return res.status(403).json({
         success: false,
@@ -156,10 +176,12 @@ const login = async (req, res) => {
       });
     }
 
+    // Membuat JWT dengan versi sesi
     const token = jwt.sign(
       {
         id: user.id,
-        role: user.role
+        role: user.role,
+        token_version: user.token_version
       },
       process.env.JWT_SECRET,
       {
@@ -167,6 +189,27 @@ const login = async (req, res) => {
         expiresIn: process.env.JWT_EXPIRES_IN || '8h'
       }
     );
+
+    // Mencatat aktivitas login terakhir
+    // Sekaligus memastikan akun tidak berubah saat login
+    const [result] = await db.execute(
+      `UPDATE users
+       SET last_login_at = NOW()
+       WHERE id = ?
+       AND status = 'active'
+       AND deleted_at IS NULL
+       AND token_version = ?`,
+      [user.id, user.token_version]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(403).json({
+        success: false,
+        message: 'Status akun berubah. Silakan login kembali'
+      });
+    }
+
+    res.set('Cache-Control', 'no-store');
 
     return res.status(200).json({
       success: true,
