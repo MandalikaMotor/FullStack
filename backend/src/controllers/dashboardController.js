@@ -51,7 +51,7 @@ const getDashboard = async (req, res) => {
       SELECT
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type = 'spare_part'
+            WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
             THEN ti.subtotal
             ELSE 0
           END
@@ -105,6 +105,9 @@ const getDashboard = async (req, res) => {
       SELECT
         t.id,
         t.invoice_number,
+        t.source,
+        t.original_invoice_number,
+        DATE_FORMAT(t.original_invoice_date, '%Y-%m-%d') AS original_invoice_date,
         t.customer_name,
         t.total_amount,
         t.payment_method,
@@ -113,7 +116,7 @@ const getDashboard = async (req, res) => {
       FROM transactions t
       WHERE 1 = 1
       ${accessCondition}
-      ORDER BY t.created_at DESC, t.id DESC
+      ORDER BY COALESCE(t.original_invoice_date, t.created_at) DESC, t.id DESC
       LIMIT 5
     `, params);
 

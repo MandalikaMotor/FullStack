@@ -76,7 +76,7 @@ const getFinancialReport = async (req, res) => {
       SELECT
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type = 'spare_part'
+            WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
             THEN ti.subtotal
             ELSE 0
           END
@@ -92,7 +92,7 @@ const getFinancialReport = async (req, res) => {
 
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type = 'spare_part'
+            WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
             THEN ti.quantity
             ELSE 0
           END
@@ -192,7 +192,7 @@ const getFinancialReport = async (req, res) => {
         SELECT
           COALESCE(SUM(
             CASE
-              WHEN ti.item_type = 'spare_part'
+              WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
               THEN ti.quantity * ti.unit_cost
               ELSE 0
             END
@@ -200,7 +200,7 @@ const getFinancialReport = async (req, res) => {
 
           COUNT(
             CASE
-              WHEN ti.item_type = 'spare_part'
+              WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
                 AND ti.unit_cost IS NULL
               THEN 1
             END
@@ -229,7 +229,7 @@ const getFinancialReport = async (req, res) => {
 
         net_profit: null,
 
-        note: 'Laba bersih belum dapat dihitung karena biaya servis dan biaya operasional belum tersedia.'
+        note: 'HPP historis OCR mungkin belum tersedia. Laba bersih belum dapat dihitung karena biaya servis dan biaya operasional belum lengkap.'
       };
     }
 

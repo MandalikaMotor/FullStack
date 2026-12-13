@@ -103,6 +103,12 @@ CREATE TABLE IF NOT EXISTS transactions (
     invoice_number VARCHAR(100) NOT NULL UNIQUE,
     cashier_id INT NOT NULL,
 
+    source ENUM('pos', 'ocr') NOT NULL DEFAULT 'pos',
+    original_invoice_number VARCHAR(100) DEFAULT NULL UNIQUE,
+    original_invoice_date DATE DEFAULT NULL,
+
+
+
     customer_name VARCHAR(150),
     customer_phone VARCHAR(20),
     motorcycle VARCHAR(150),
@@ -150,7 +156,7 @@ CREATE TABLE IF NOT EXISTS transaction_items (
     transaction_id INT NOT NULL,
 
     item_type ENUM(
-        'service', 'manual_service', 'spare_part'
+        'service', 'manual_service', 'spare_part', 'ocr_spare_part'
     ) NOT NULL,
 
     service_id INT DEFAULT NULL,
@@ -190,5 +196,11 @@ CREATE TABLE IF NOT EXISTS transaction_items (
         (item_type = 'spare_part'
             AND spare_part_id IS NOT NULL
             AND service_id IS NULL)
+        OR
+        (item_type = 'ocr_spare_part'
+            AND service_id IS NULL
+            AND spare_part_id IS NULL
+            AND unit_cost IS NULL)
     )
 ) ENGINE=InnoDB;
+

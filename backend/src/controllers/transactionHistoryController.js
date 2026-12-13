@@ -22,14 +22,14 @@ const getTransactionHistory = async (req, res) => {
 
     // Filter tanggal awal
     if (start_date) {
-      conditions.push('t.created_at >= ?');
+      conditions.push('COALESCE(t.original_invoice_date, t.created_at) >= ?');
       params.push(start_date);
     }
 
     // Filter tanggal akhir
     if (end_date) {
       conditions.push(
-        't.created_at < DATE_ADD(?, INTERVAL 1 DAY)'
+        'COALESCE(t.original_invoice_date, t.created_at) < DATE_ADD(?, INTERVAL 1 DAY)'
       );
       params.push(end_date);
     }
@@ -78,6 +78,7 @@ const getTransactionHistory = async (req, res) => {
       conditions.push(`
         (
           t.invoice_number LIKE ?
+          OR t.original_invoice_number LIKE ?
           OR t.customer_name LIKE ?
           OR t.license_plate LIKE ?
           OR t.motorcycle LIKE ?
@@ -86,12 +87,7 @@ const getTransactionHistory = async (req, res) => {
 
       const keyword = `%${search}%`;
 
-      params.push(
-        keyword,
-        keyword,
-        keyword,
-        keyword
-      );
+      params.push(keyword, keyword, keyword, keyword, keyword);
     }
 
     const whereClause = conditions.length
@@ -102,6 +98,9 @@ const getTransactionHistory = async (req, res) => {
       `SELECT
         t.id,
         t.invoice_number,
+        t.source,
+        t.original_invoice_number,
+        DATE_FORMAT(t.original_invoice_date, '%Y-%m-%d') AS original_invoice_date,
         t.customer_name,
         t.customer_phone,
         t.motorcycle,
@@ -120,7 +119,7 @@ const getTransactionHistory = async (req, res) => {
       FROM transactions t
       JOIN users u ON t.cashier_id = u.id
       ${whereClause}
-      ORDER BY t.created_at DESC, t.id DESC`,
+      ORDER BY COALESCE(t.original_invoice_date, t.created_at) DESC, t.id DESC`,
       params
     );
 

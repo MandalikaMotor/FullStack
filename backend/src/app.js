@@ -12,6 +12,7 @@ const serviceRoutes = require('./routes/serviceRoutes');
 const transactionRoutes = require('./routes/transactionRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const reportRoutes = require('./routes/reportRoutes');
+const ocrRoutes = require('./routes/ocrRoutes');
 
 const app = express();
 
@@ -49,6 +50,9 @@ app.use('/api/dashboard', dashboardRoutes);
 
 // Route laporan keuangan
 app.use('/api/reports', reportRoutes);
+
+// Route OCR nota
+app.use('/api/ocr', ocrRoutes);
 
 const PORT = process.env.PORT || 3000;
 

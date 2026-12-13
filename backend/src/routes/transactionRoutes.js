@@ -11,6 +11,10 @@ const {
 } = require('../controllers/transactionHistoryController');
 
 const {
+  importOcrTransaction
+} = require('../controllers/ocrTransactionController');
+
+const {
   authenticate,
   authorize
 } = require('../middleware/authMiddleware');
@@ -21,6 +25,14 @@ router.post(
   authenticate,
   authorize('kasir'),
   createTransaction
+);
+
+// Menyimpan transaksi hasil OCR
+router.post(
+  '/import-ocr',
+  authenticate,
+  authorize('kasir'),
+  importOcrTransaction
 );
 
 // Menampilkan riwayat transaksi
