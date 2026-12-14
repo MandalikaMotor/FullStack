@@ -1,4 +1,4 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
@@ -13,6 +13,7 @@ const transactionRoutes = require('./routes/transactionRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const ocrRoutes = require('./routes/ocrRoutes');
+const anomalyRoutes = require('./routes/anomalyRoutes');
 
 const app = express();
 
@@ -53,6 +54,9 @@ app.use('/api/reports', reportRoutes);
 
 // Route OCR nota
 app.use('/api/ocr', ocrRoutes);
+
+// Route deteksi anomali
+app.use('/api/anomalies', anomalyRoutes);
 
 const PORT = process.env.PORT || 3000;
 
