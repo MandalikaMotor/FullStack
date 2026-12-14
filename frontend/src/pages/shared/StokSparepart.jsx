@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Plus, Search, AlertTriangle, FileText, Pencil, Trash2, X } from 'lucide-react';
 import {
   getSpareparts,
@@ -6,7 +6,7 @@ import {
   restockSparepart,
   updateSparepart,
   deleteSparepart,
-} from '../../utils/sparepartStore';
+} from '../../services/sparepartService';
 import { formatRupiah } from '../../utils/formatRupiah';
 import ConfirmModal from '../../components/ConfirmModal';
 import CustomSelect from '../../components/CustomSelect';
@@ -19,6 +19,11 @@ export default function StokSparepart() {
   const isOwner = user?.role === 'owner';
 
   const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const mutationLock = useRef(false);
+  const [hargaBeli, setHargaBeli] = useState('');
   const [categories, setCategories] = useState(() => {
     const saved = localStorage.getItem(CATEGORY_STORAGE_KEY);
     return saved ? JSON.parse(saved) : DEFAULT_CATEGORIES;
@@ -38,8 +43,11 @@ export default function StokSparepart() {
   const [editingItem, setEditingItem] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
-  const loadData = () => {
-    const data = getSpareparts();
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await getSpareparts();
     setItems(data);
 
     // Pastikan kategori dari data barang yang sudah ada tetap terdaftar
@@ -47,7 +55,12 @@ export default function StokSparepart() {
       const merged = Array.from(new Set([...prev, ...data.map((d) => d.kategori).filter(Boolean)]));
       localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(merged));
       return merged;
-    });
+      });
+    } catch (err) {
+      setError(err.response?.data?.message || 'Gagal memuat data stok.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -73,41 +86,70 @@ export default function StokSparepart() {
     localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(updated));
   };
 
-  const handleCreate = (e) => {
-    e.preventDefault();
-    if (!nama || !harga || !stok) return;
-    addNewSparepart({ nama, kategori, harga, stok, minStok });
-    setNama('');
-    setHarga('');
-    setStok('');
-    setShowAddForm(false);
-    loadData();
+  const runMutation = async (action, onSuccess) => {
+    if (mutationLock.current || !isOwner) return;
+    mutationLock.current = true;
+    setBusy(true);
+    setError('');
+
+    try {
+      await action();
+      onSuccess?.();
+      await loadData();
+    } catch (err) {
+      const message = err.response?.data?.message || 'Gagal menyimpan perubahan.';
+      setError(message);
+      window.alert(message);
+    } finally {
+      mutationLock.current = false;
+      setBusy(false);
+    }
   };
 
-  const handleSaveEdit = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
-    if (!editingItem || !editingItem.nama) return;
-    updateSparepart(editingItem.id, editingItem);
-    setEditingItem(null);
-    loadData();
+    if (!nama.trim() || [harga, hargaBeli, stok, minStok].some(v => v === '')) return;
+
+    await runMutation(
+      () => addNewSparepart({ nama, kategori, harga, hargaBeli, stok, minStok }),
+      () => {
+        setNama('');
+        setHarga('');
+        setHargaBeli('');
+        setStok('');
+        setShowAddForm(false);
+      }
+    );
   };
 
-  const confirmDeleteSparepart = () => {
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingItem?.nama?.trim()) return;
+
+    await runMutation(
+      () => updateSparepart(editingItem.id, editingItem),
+      () => setEditingItem(null)
+    );
+  };
+
+  const confirmDeleteSparepart = async () => {
     if (!deleteTarget) return;
-    deleteSparepart(deleteTarget.id);
-    setDeleteTarget(null);
-    setEditingItem(null);
-    loadData();
+
+    await runMutation(
+      () => deleteSparepart(deleteTarget.id),
+      () => {
+        setDeleteTarget(null);
+        setEditingItem(null);
+      }
+    );
   };
 
-  const handleQuickRestock = (id, qty) => {
-    restockSparepart(id, qty);
-    loadData();
+  const handleQuickRestock = async (id, qty) => {
+    await runMutation(() => restockSparepart(id, qty));
   };
-
   const getStockStatus = (item) => {
-    const ratio = item.stok / Math.max(1, item.minStok);
-    if (item.stok <= 5 || ratio <= 0.25) {
+    const ratio = item.stokTersedia / Math.max(1, item.minStok);
+    if (item.stokTersedia <= 5 || ratio <= 0.25) {
       return {
         label: 'Kritis',
         badge: 'bg-red-100 text-red-700',
@@ -116,7 +158,7 @@ export default function StokSparepart() {
         dot: 'bg-red-500',
       };
     }
-    if (item.stok < item.minStok) {
+    if (item.stokTersedia < item.minStok) {
       return {
         label: 'Menipis',
         badge: 'bg-amber-100 text-amber-800',
@@ -142,9 +184,9 @@ export default function StokSparepart() {
     return matchSearch && matchCat;
   });
 
-  const lowStockItems = items.filter((item) => item.stok < item.minStok);
+  const lowStockItems = items.filter((item) => item.stokTersedia < item.minStok);
   const totalRestockNeeded = lowStockItems.reduce(
-    (sum, item) => sum + Math.max(0, item.minStok - item.stok),
+    (sum, item) => sum + Math.max(0, item.minStok - item.stokTersedia),
     0
   );
 
@@ -152,6 +194,16 @@ export default function StokSparepart() {
 
   return (
     <div className="space-y-5">
+      {loading && <p className="text-sm text-gray-500">Memuat data stok...</p>}
+      {busy && <p className="text-sm text-gray-500">Menyimpan perubahan...</p>}
+      {error && (
+        <div role="alert" className="bg-red-50 text-red-700 p-3 rounded-xl text-sm">
+          {error}
+          <button type="button" onClick={loadData} className="ml-3 underline">
+            Muat ulang
+          </button>
+        </div>
+      )}
       {/* Header Judul */}
       <div>
         <h2 className="text-2xl font-extrabold text-[#260000]">Suku Cadang</h2>
@@ -222,6 +274,20 @@ export default function StokSparepart() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">
+                Harga Beli (Rp) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                value={hargaBeli}
+                onChange={(e) => setHargaBeli(e.target.value)}
+                placeholder="20000"
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-[#FBF8F8] rounded-xl font-semibold text-[#260000] outline-none"
+              />
+            </div>
             <div className="lg:col-span-2">
               <label className="block text-xs font-bold text-gray-700 mb-1">
                 Nama Suku Cadang *
@@ -283,7 +349,7 @@ export default function StokSparepart() {
               <input
                 type="number"
                 min={1}
-                value={minStok}
+                required value={minStok}
                 onChange={(e) => setMinStok(e.target.value)}
                 className="w-20 px-3 py-1.5 text-xs font-bold bg-[#FBF8F8] rounded-xl text-[#260000] outline-none focus:ring-2 focus:ring-[#8C0000]/25"
               />
@@ -297,7 +363,7 @@ export default function StokSparepart() {
                 Batal
               </button>
               <button
-                type="submit"
+                type="submit" disabled={busy || loading}
                 className="px-5 py-2 rounded-full bg-[#8C0000] text-white text-xs font-extrabold hover:bg-[#260000] transition cursor-pointer outline-none"
               >
                 Simpan Barang
@@ -333,7 +399,7 @@ export default function StokSparepart() {
               <tbody className="divide-y divide-gray-100">
                 {filteredItems.map((item) => {
                   const st = getStockStatus(item);
-                  const pct = Math.min(100, Math.round((item.stok / Math.max(1, item.minStok)) * 100));
+                  const pct = Math.min(100, Math.round((item.stokTersedia / Math.max(1, item.minStok)) * 100));
 
                   return (
                     <tr key={item.id} className={`${st.rowBg} hover:bg-gray-50/80 transition`}>
@@ -351,7 +417,7 @@ export default function StokSparepart() {
                             />
                           </div>
                           <span className="font-bold text-xs text-[#260000] whitespace-nowrap">
-                            {item.stok} pcs
+                            {item.stokTersedia} pcs tersedia
                           </span>
                         </div>
                       </td>
@@ -367,7 +433,7 @@ export default function StokSparepart() {
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setEditingItem({ ...item })}
+                              onClick={() => setEditingItem({ ...item, stokSebelumnya: item.stok })}
                               title="Edit detail suku cadang"
                               className="w-7 h-7 rounded-full bg-gray-100 hover:bg-[#260000] text-gray-700 hover:text-white inline-flex items-center justify-center transition cursor-pointer outline-none"
                             >
@@ -375,7 +441,7 @@ export default function StokSparepart() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleQuickRestock(item.id, 1)}
+                              disabled={busy || loading} onClick={() => handleQuickRestock(item.id, 1)}
                               title="Tambah +1 stok"
                               className="w-7 h-7 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-black inline-flex items-center justify-center transition cursor-pointer outline-none"
                             >
@@ -407,12 +473,12 @@ export default function StokSparepart() {
           <div className="space-y-2.5">
             {lowStockItems.length === 0 ? (
               <div className="bg-[#260000]/40 rounded-2xl p-4 text-xs text-center text-gray-200">
-                Semua stok suku cadang dalam kondisi aman.
+                {loading ? 'Memuat stok...' : error ? 'Data stok belum dapat dipastikan.' : 'Semua stok suku cadang dalam kondisi aman.'}
               </div>
             ) : (
               lowStockItems.map((item) => {
                 const st = getStockStatus(item);
-                const needed = Math.max(1, item.minStok - item.stok);
+                const needed = Math.max(1, item.minStok - item.stokTersedia);
 
                 return (
                   <div
@@ -426,7 +492,7 @@ export default function StokSparepart() {
                           {item.nama}
                         </p>
                         <p className="text-[11px] text-gray-300">
-                          Sisa {item.stok} • min {item.minStok}
+                          Sisa {item.stokTersedia} • min {item.minStok}
                         </p>
                       </div>
                     </div>
@@ -434,7 +500,7 @@ export default function StokSparepart() {
                     {isOwner ? (
                       <button
                         type="button"
-                        onClick={() => handleQuickRestock(item.id, needed)}
+                        disabled={busy || loading} onClick={() => handleQuickRestock(item.id, needed)}
                         title="Klik untuk langsung restock"
                         className="px-3 py-1.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs shrink-0 transition cursor-pointer outline-none"
                       >
@@ -491,6 +557,19 @@ export default function StokSparepart() {
             </div>
 
             <div className="p-5 space-y-3.5 text-xs sm:text-sm">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Harga Beli (Rp) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  value={editingItem.hargaBeli ?? ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, hargaBeli: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-[#FBF8F8] rounded-xl font-bold text-[#260000] outline-none"
+                />
+              </div>
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   Nama Suku Cadang
@@ -581,7 +660,7 @@ export default function StokSparepart() {
                     Batal
                   </button>
                   <button
-                    type="submit"
+                    type="submit" disabled={busy || loading}
                     className="px-5 py-2.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs shadow-xs transition cursor-pointer outline-none"
                   >
                     Simpan Perubahan
