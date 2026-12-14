@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+﻿import { useState, useMemo, useEffect } from 'react';
 import {
   Download,
   Printer,
@@ -31,268 +31,14 @@ import {
   Cell,
 } from 'recharts';
 import { formatRupiah } from '../../utils/formatRupiah';
+import {
+  getReport,
+  getTodayWIB,
+  getReportRange,
+  mapReportData,
+} from '../../services/reportService';
 
-const DATA_BY_PERIOD = {
-  harian: {
-    label: 'Hari Ini',
-    omzet: 4875000,
-    pertumbuhan: '+12% dari kemarin',
-    totalTrx: 23,
-    lunasTrx: 18,
-    menungguTrx: 4,
-    batalTrx: 1,
-    rataRata: 211950,
-    rataServisRingan: 145000,
-    rataServisBesar: 680000,
-    rataSparepart: 178000,
-    tertinggi: 1250000,
-    ketTertinggi: 'Servis besar & ganti rantai',
-    chart: [
-      { label: '08.00', nilai: 350000 },
-      { label: '09.00', nilai: 550000 },
-      { label: '10.00', nilai: 820000 },
-      { label: '11.00', nilai: 1100000 },
-      { label: '12.00', nilai: 450000 },
-      { label: '13.00', nilai: 700000 },
-      { label: '14.00', nilai: 905000 },
-    ],
-    transactions: [
-      {
-        nota: 'MM-1112-007',
-        waktu: '14.32',
-        pelanggan: 'Pak Rahman',
-        kendaraan: 'Vario 125 / DR 1234 AB',
-        layanan: 'Servis rutin + kampas rem depan',
-        mekanik: 'Dedi',
-        metode: 'QRIS',
-        total: 230000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-006',
-        waktu: '13.58',
-        pelanggan: 'Bu Sari',
-        kendaraan: 'Honda Beat / DR 2210 CD',
-        layanan: 'Ganti oli mesin & filter udara',
-        mekanik: 'Rafi',
-        metode: 'QRIS',
-        total: 185000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-005',
-        waktu: '13.10',
-        pelanggan: 'Pak Joko',
-        kendaraan: 'Yamaha NMAX / DR 5521 EF',
-        layanan: 'Servis CVT + kampas rem belakang',
-        mekanik: 'Rafi',
-        metode: 'Tunai',
-        total: 342000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-004',
-        waktu: '12.45',
-        pelanggan: 'Dewi',
-        kendaraan: 'Vario 125 / DR 7788 GH',
-        layanan: 'Ganti busi NGK & cek kelistrikan',
-        mekanik: 'Dedi',
-        metode: 'VA BCA',
-        total: 95000,
-        status: 'Menunggu',
-      },
-      {
-        nota: 'MM-1112-003',
-        waktu: '11.20',
-        pelanggan: 'Lalu Ahmad',
-        kendaraan: 'Supra X / DR 3342 IJ',
-        layanan: 'Servis besar & ganti rantai set',
-        mekanik: 'Rafi',
-        metode: 'QRIS',
-        total: 1250000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-002',
-        waktu: '10.15',
-        pelanggan: 'Pak Hadi',
-        kendaraan: 'Scoopy / DR 9087 KL',
-        layanan: 'Ganti oli MPX2 + oli gardan',
-        mekanik: 'Dedi',
-        metode: 'Tunai',
-        total: 160000,
-        status: 'Lunas',
-      },
-    ],
-  },
-  mingguan: {
-    label: 'Minggu Ini (7 Hari)',
-    omzet: 24650000,
-    pertumbuhan: '+8.4% dari minggu lalu',
-    totalTrx: 118,
-    lunasTrx: 109,
-    menungguTrx: 6,
-    batalTrx: 3,
-    rataRata: 208890,
-    rataServisRingan: 142000,
-    rataServisBesar: 740000,
-    rataSparepart: 185000,
-    tertinggi: 1850000,
-    ketTertinggi: 'Overhaul mesin matic',
-    chart: [
-      { label: 'Sen', nilai: 2800000 },
-      { label: 'Sel', nilai: 3100000 },
-      { label: 'Rab', nilai: 2950000 },
-      { label: 'Kam', nilai: 3400000 },
-      { label: 'Jum', nilai: 3200000 },
-      { label: 'Sab', nilai: 4900000 },
-      { label: 'Min', nilai: 4300000 },
-    ],
-    transactions: [
-      {
-        nota: 'MM-1111-029',
-        waktu: 'Sab, 15.10',
-        pelanggan: 'Hendra Wijaya',
-        kendaraan: 'PCX 160 / DR 8812 AA',
-        layanan: 'Overhaul mesin matic + roller & v-belt',
-        mekanik: 'Rafi',
-        metode: 'QRIS',
-        total: 1850000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1110-021',
-        waktu: 'Jum, 14.05',
-        pelanggan: 'Pak Zulkifli',
-        kendaraan: 'CB150R / DR 6120 BB',
-        layanan: 'Ganti rantai set + kampas kopling',
-        mekanik: 'Dedi',
-        metode: 'VA BNI',
-        total: 890000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1109-018',
-        waktu: 'Kam, 11.40',
-        pelanggan: 'Mbak Nisa',
-        kendaraan: 'Vespa Sprint / DR 4099 CC',
-        layanan: 'Servis CVT lengkap + ban belakang',
-        mekanik: 'Rafi',
-        metode: 'QRIS',
-        total: 760000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1108-014',
-        waktu: 'Rab, 16.20',
-        pelanggan: 'Bagus Pratama',
-        kendaraan: 'Aerox 155 / DR 7311 DD',
-        layanan: 'Ganti aki GS 12V + servis injeksi',
-        mekanik: 'Dedi',
-        metode: 'Tunai',
-        total: 465000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1107-009',
-        waktu: 'Sel, 10.30',
-        pelanggan: 'Ibu Yuni',
-        kendaraan: 'Scoopy / DR 5102 EE',
-        layanan: 'Ganti oli + kampas rem depan',
-        mekanik: 'Dedi',
-        metode: 'VA BCA',
-        total: 145000,
-        status: 'Menunggu',
-      },
-    ],
-  },
-  bulanan: {
-    label: 'Bulan Ini',
-    omzet: 68450000,
-    pertumbuhan: '+15.2% dari bulan lalu',
-    totalTrx: 312,
-    lunasTrx: 294,
-    menungguTrx: 12,
-    batalTrx: 6,
-    rataRata: 219000,
-    rataServisRingan: 148000,
-    rataServisBesar: 795000,
-    rataSparepart: 192000,
-    tertinggi: 1850000,
-    ketTertinggi: 'Servis besar & sparepart',
-    chart: [
-      { label: '1', nilai: 5600000 },
-      { label: '2', nilai: 6200000 },
-      { label: '3', nilai: 5100000 },
-      { label: '4', nilai: 5900000 },
-      { label: '5', nilai: 6800000 },
-      { label: '6', nilai: 7100000 },
-      { label: '7', nilai: 4200000 },
-      { label: '8', nilai: 5400000 },
-      { label: '9', nilai: 6000000 },
-      { label: '10', nilai: 6500000 },
-      { label: '11', nilai: 4800000 },
-      { label: '12', nilai: 4850000 },
-    ],
-    transactions: [
-      {
-        nota: 'MM-1111-029',
-        waktu: '11 Nov 2026',
-        pelanggan: 'Hendra Wijaya',
-        kendaraan: 'PCX 160 / DR 8812 AA',
-        layanan: 'Servis besar & sparepart CVT',
-        mekanik: 'Rafi',
-        metode: 'QRIS',
-        total: 1850000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1105-044',
-        waktu: '05 Nov 2026',
-        pelanggan: 'Arman Maulana',
-        kendaraan: 'KLX 150 / DR 9921 FF',
-        layanan: 'Turun mesin & ganti blok seher',
-        mekanik: 'Rafi',
-        metode: 'VA Mandiri',
-        total: 1620000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-003',
-        waktu: '12 Nov 2026',
-        pelanggan: 'Lalu Ahmad',
-        kendaraan: 'Supra X / DR 3342 IJ',
-        layanan: 'Servis besar & ganti rantai set',
-        mekanik: 'Rafi',
-        metode: 'QRIS',
-        total: 1250000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1102-019',
-        waktu: '02 Nov 2026',
-        pelanggan: 'Siti Aminah',
-        kendaraan: 'NMAX / DR 2488 GG',
-        layanan: 'Ganti sepasang ban luar + servis',
-        mekanik: 'Dedi',
-        metode: 'Tunai',
-        total: 640000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-004',
-        waktu: '12 Nov 2026',
-        pelanggan: 'Dewi',
-        kendaraan: 'Vario 125 / DR 7788 GH',
-        layanan: 'Ganti busi NGK & cek kelistrikan',
-        mekanik: 'Dedi',
-        metode: 'VA BCA',
-        total: 95000,
-        status: 'Menunggu',
-      },
-    ],
-  },
-};
+
 
 function ExactNominalTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;
@@ -474,11 +220,7 @@ function renderReportPageCanvas({
         ctx.font = '800 18px sans-serif';
         ctx.fillText('Rincian per Kategori', rx + 24, cursorY + 34);
 
-        const categories = [
-          { nama: 'Servis', porsi: '58%', nilai: Math.round(data.omzet * 0.58) },
-          { nama: 'Suku Cadang', porsi: '27%', nilai: Math.round(data.omzet * 0.27) },
-          { nama: 'Oli & Cairan', porsi: '15%', nilai: Math.round(data.omzet * 0.15) },
-        ];
+        const categories = data.categories;
 
         let ty = cursorY + 74;
         ctx.fillStyle = '#8C0000';
@@ -863,28 +605,20 @@ function ReportSummarySection({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  <tr>
-                    <td className="py-2 font-bold text-[#260000]">Servis</td>
-                    <td className="py-2 text-gray-500">58%</td>
-                    <td className="py-2 text-right font-extrabold text-[#260000]">
-                      {formatRupiah(Math.round(previewData.omzet * 0.58))}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-bold text-[#260000]">Suku cadang</td>
-                    <td className="py-2 text-gray-500">27%</td>
-                    <td className="py-2 text-right font-extrabold text-[#260000]">
-                      {formatRupiah(Math.round(previewData.omzet * 0.27))}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-bold text-[#260000]">Oli</td>
-                    <td className="py-2 text-gray-500">15%</td>
-                    <td className="py-2 text-right font-extrabold text-[#260000]">
-                      {formatRupiah(Math.round(previewData.omzet * 0.15))}
-                    </td>
-                  </tr>
-                </tbody>
+  {previewData.categories.map((category) => (
+    <tr key={category.nama}>
+      <td className="py-2 font-bold text-[#260000]">
+        {category.nama}
+      </td>
+      <td className="py-2 text-gray-500">
+        {category.porsi}
+      </td>
+      <td className="py-2 text-right font-extrabold text-[#260000]">
+        {formatRupiah(category.nominal)}
+      </td>
+    </tr>
+  ))}
+</tbody>
               </table>
             </div>
           )}
@@ -917,7 +651,7 @@ function ReportSummarySection({
                     />
                   </div>
                   <span className="col-span-3 text-right font-bold text-[#260000]">
-                    {pm.persen}% · {pm.trx} trx
+                    {pm.persen}% Â· {pm.trx} trx
                   </span>
                 </div>
               );
@@ -967,7 +701,7 @@ function ReportFooterBar({ userName, paperSize, orientation, pageNumber, totalPa
   return (
     <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between text-[10px] text-gray-400">
       <span>
-        Dicetak oleh {userName || 'Kasir Mandalika'} · Mandalika Motor ({paperSize} - {orientation})
+        Dicetak oleh {userName || 'Kasir Mandalika'} Â· Mandalika Motor ({paperSize} - {orientation})
       </span>
       <span>
         Halaman {pageNumber} / {totalPages}
@@ -998,8 +732,8 @@ export default function LaporanTransaksi() {
   const displayName = user.username || user.name || 'Kasir Mandalika';
   const isOwner = user.role === 'owner';
 
-  const todayISO = new Date().toISOString().split('T')[0];
-  const todayReadable = new Intl.DateTimeFormat('id-ID', {
+  const todayISO = getTodayWIB();
+  const todayReadable = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -1026,55 +760,128 @@ export default function LaporanTransaksi() {
   const [viewerZoom, setViewerZoom] = useState(100);
   const [viewerPage, setViewerPage] = useState(1);
 
-  const activePeriodKey = isOwner ? (period === 'custom' ? 'bulanan' : period) : 'harian';
-  const currentData = DATA_BY_PERIOD[activePeriodKey];
+  const activePeriodKey = isOwner ? period : 'harian';
+  const previewPeriodKey = isOwner ? pdfPeriod : 'harian';
 
-  const previewPeriodKey = isOwner
-    ? pdfPeriod === 'custom'
-      ? 'bulanan'
-      : pdfPeriod
-    : 'harian';
-  const previewData = DATA_BY_PERIOD[previewPeriodKey];
+  const [currentData, setCurrentData] = useState(
+    () => mapReportData(null, 'harian', 'Hari Ini')
+  );
 
-  const getPaymentBreakdown = (data) => {
-    const qrisTrx = Math.round(data.totalTrx * 0.52);
-    const tunaiTrx = Math.round(data.totalTrx * 0.31);
-    const vaTrx = Math.max(1, data.totalTrx - qrisTrx - tunaiTrx);
+  const [previewData, setPreviewData] = useState(
+    () => mapReportData(null, 'harian', 'Hari Ini')
+  );
 
-    const qrisNominal = Math.round(data.omzet * 0.52);
-    const tunaiNominal = Math.round(data.omzet * 0.31);
-    const vaNominal = Math.max(0, data.omzet - qrisNominal - tunaiNominal);
+  const [reportLoading, setReportLoading] = useState(true);
+  const [reportError, setReportError] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(true);
+  const [previewError, setPreviewError] = useState('');
 
-    return [
-      {
-        nama: 'QRIS',
-        persen: 52,
-        trx: qrisTrx,
-        nominal: qrisNominal,
-        color: 'bg-[#8C0000]',
-        barWidth: 'w-[78%]',
-      },
-      {
-        nama: 'Tunai',
-        persen: 31,
-        trx: tunaiTrx,
-        nominal: tunaiNominal,
-        color: 'bg-[#FFE100]',
-        barWidth: 'w-[52%]',
-      },
-      {
-        nama: 'Virtual Account',
-        persen: 17,
-        trx: vaTrx,
-        nominal: vaNominal,
-        color: 'bg-[#260000]',
-        barWidth: 'w-[30%]',
-      },
-    ];
-  };
+  useEffect(() => {
+    let active = true;
 
-  const currentPayments = getPaymentBreakdown(currentData);
-  const previewPayments = getPaymentBreakdown(previewData);
+    const load = async () => {
+      setReportLoading(true);
+      setReportError('');
+
+      try {
+        const range = getReportRange(
+          activePeriodKey,
+          startDate,
+          endDate
+        );
+
+        const report = await getReport(
+          range.start,
+          range.end
+        );
+
+        if (active) {
+          setCurrentData(
+            mapReportData(
+              report,
+              activePeriodKey,
+              range.label
+            )
+          );
+        }
+      } catch (error) {
+        if (active) {
+          setReportError(
+            error.response?.data?.message ||
+            error.message ||
+            'Gagal memuat laporan'
+          );
+        }
+      } finally {
+        if (active) setReportLoading(false);
+      }
+    };
+
+    load();
+
+    return () => {
+      active = false;
+    };
+  }, [activePeriodKey, startDate, endDate]);
+
+  useEffect(() => {
+    if (!isPdfModalOpen) return;
+
+    let active = true;
+
+    const loadPreview = async () => {
+      setPreviewLoading(true);
+      setPreviewError('');
+
+      try {
+        const range = getReportRange(
+          previewPeriodKey,
+          pdfStartDate,
+          pdfEndDate
+        );
+
+        const report = await getReport(
+          range.start,
+          range.end
+        );
+
+        if (active) {
+          setPreviewData(
+            mapReportData(
+              report,
+              previewPeriodKey,
+              range.label
+            )
+          );
+        }
+      } catch (error) {
+        if (active) {
+          setPreviewError(
+            error.response?.data?.message ||
+            error.message ||
+            'Gagal memuat preview laporan'
+          );
+        }
+      } finally {
+        if (active) setPreviewLoading(false);
+      }
+    };
+
+    loadPreview();
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isPdfModalOpen,
+    previewPeriodKey,
+    pdfStartDate,
+    pdfEndDate,
+  ]);
+
+  const currentPayments = currentData.payments;
+  const previewPayments = previewData.payments;
+
 
   const activePeriodText = !isOwner
     ? todayReadable
@@ -1082,7 +889,22 @@ export default function LaporanTransaksi() {
       ? `${pdfStartDate} s/d ${pdfEndDate}`
       : previewData.label;
 
-  const totalViewerPages = includeAllNotes ? 2 : 1;
+  const notesPerPage = orientation === 'Landscape' ? 12 : 20;
+
+  const notePages = useMemo(() => {
+    const rows = previewData.transactions || [];
+    const pages = [];
+
+    for (let i = 0; i < rows.length; i += notesPerPage) {
+      pages.push(rows.slice(i, i + notesPerPage));
+    }
+
+    return pages.length ? pages : [[]];
+  }, [previewData.transactions, notesPerPage]);
+
+  const totalViewerPages = includeAllNotes
+    ? 1 + notePages.length
+    : 1;
   const currentViewerPage = Math.min(viewerPage, totalViewerPages);
 
   const estimatedPdfSize = useMemo(() => {
@@ -1091,7 +913,7 @@ export default function LaporanTransaksi() {
     if (includeChart) kb += 55;
     if (includeCategory) kb += 35;
     if (includeAllNotes) kb += 90;
-    return `± ${kb} KB`;
+    return `Â± ${kb} KB`;
   }, [includeKpi, includeChart, includeCategory, includeAllNotes]);
 
   const kpiCards = [
@@ -1108,7 +930,7 @@ export default function LaporanTransaksi() {
       id: 'transaksi',
       title: 'Jumlah Transaksi',
       value: `${currentData.totalTrx} Nota`,
-      subtitle: `${currentData.lunasTrx} lunas · ${currentData.menungguTrx} menunggu`,
+      subtitle: `${currentData.lunasTrx} lunas Â· ${currentData.menungguTrx} menunggu`,
       subtitleActive: 'text-gray-200',
       subtitleInactive: 'text-gray-400',
       icon: Receipt,
@@ -1142,13 +964,23 @@ export default function LaporanTransaksi() {
     return matchStatus && matchSearch;
   });
 
-  const sortedHighestTrx = [...currentData.transactions].sort((a, b) => b.total - a.total);
+  const sortedHighestTrx = currentData.highestTransactions;
 
   const handleDirectPrint = () => {
+    if (reportLoading || reportError || previewLoading || previewError) {
+      alert('Laporan belum siap. Pastikan data berhasil dimuat terlebih dahulu.');
+      return;
+    }
+
     window.print();
   };
 
   const handleDownloadPdf = () => {
+    if (reportLoading || reportError || previewLoading || previewError) {
+      alert('Laporan belum siap. Pastikan data berhasil dimuat terlebih dahulu.');
+      return;
+    }
+
     const opts = {
       includeKpi,
       includeChart,
@@ -1167,7 +999,12 @@ export default function LaporanTransaksi() {
           printedBy: displayName,
           paperSize,
           orientation,
-          data: previewData,
+          data: {
+            ...previewData,
+            transactions: p === 1
+              ? []
+              : notePages[p - 2] || [],
+          },
           payments: previewPayments,
           options: opts,
         })
@@ -1190,6 +1027,11 @@ export default function LaporanTransaksi() {
   };
 
   const openPreviewModal = () => {
+    setPreviewLoading(true);
+    setPreviewError('');
+    setPdfStartDate(startDate);
+    setPdfEndDate(endDate);
+
     setPdfPeriod(isOwner ? period : 'harian');
     setViewerPage(1);
     setViewerZoom(100);
@@ -1198,7 +1040,47 @@ export default function LaporanTransaksi() {
 
   return (
     <div className="space-y-6">
-      {/* Header Judul & Tombol Aksi */}
+      {reportLoading && (
+  <div className="rounded-xl border border-yellow-200 bg-yellow-50 p-4 text-sm font-semibold text-[#260000]">
+    Sedang memuat data laporan...
+  </div>
+)}
+
+{reportError && (
+  <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-[#8C0000]">
+    <p className="font-bold">Gagal memuat laporan</p>
+    <p>{reportError}</p>
+    <button
+      type="button"
+      onClick={() => window.location.reload()}
+      className="mt-2 rounded-lg bg-[#8C0000] px-4 py-2 font-bold text-white"
+    >
+      Coba Lagi
+    </button>
+  </div>
+)}
+
+{reportLoading && (
+  <div className="rounded-xl border border-yellow-200 bg-yellow-50 p-4 text-sm font-semibold text-[#260000]">
+    Sedang memuat data laporan...
+  </div>
+)}
+
+{reportError && (
+  <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-[#8C0000]">
+    <p className="font-bold">Gagal memuat laporan</p>
+    <p>{reportError}</p>
+    <button
+      type="button"
+      onClick={() => window.location.reload()}
+      className="mt-2 rounded-lg bg-[#8C0000] px-4 py-2 font-bold text-white"
+    >
+      Coba Lagi
+    </button>
+  </div>
+)}
+
+{/* Header Judul & Tombol Aksi */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-extrabold text-[#260000]">Laporan Transaksi</h2>
@@ -1363,11 +1245,7 @@ export default function LaporanTransaksi() {
                 Rincian per Kategori
               </h3>
               <div className="space-y-3 text-xs sm:text-sm">
-                {[
-                  { nama: 'Jasa Servis', nominal: Math.round(currentData.omzet * 0.58) },
-                  { nama: 'Suku Cadang', nominal: Math.round(currentData.omzet * 0.27) },
-                  { nama: 'Oli & Cairan', nominal: Math.round(currentData.omzet * 0.15) },
-                ].map((kat) => (
+                {currentData.categories.map((kat) => (
                   <div
                     key={kat.nama}
                     className="flex items-center justify-between py-2 border-b border-gray-100"
@@ -1548,7 +1426,7 @@ export default function LaporanTransaksi() {
                 <Wrench size={16} className="text-[#8C0000]" />
               </div>
               <p className="text-xl font-black text-[#260000]">
-                {formatRupiah(currentData.rataServisRingan)}
+                {currentData.rataServisRingan == null ? "Belum tersedia" : formatRupiah(currentData.rataServisRingan)}
               </p>
               <p className="text-[11px] text-gray-400">
                 Ganti oli, busi, penyetelan rem & rantai
@@ -1561,7 +1439,7 @@ export default function LaporanTransaksi() {
                 <Receipt size={16} className="text-[#8C0000]" />
               </div>
               <p className="text-xl font-black text-[#260000]">
-                {formatRupiah(currentData.rataSparepart)}
+                {currentData.rataSparepart == null ? "Belum tersedia" : formatRupiah(currentData.rataSparepart)}
               </p>
               <p className="text-[11px] text-gray-400">
                 Pembelian sparepart & cairan tanpa turun mesin
@@ -1574,7 +1452,7 @@ export default function LaporanTransaksi() {
                 <TrendingUp size={16} className="text-[#FFE100]" />
               </div>
               <p className="text-xl font-black text-[#FFE100]">
-                {formatRupiah(currentData.rataServisBesar)}
+                {currentData.rataServisBesar == null ? "Belum tersedia" : formatRupiah(currentData.rataServisBesar)}
               </p>
               <p className="text-[11px] text-gray-200">
                 Perbaikan mesin penuh, CVT & penggantian part utama
@@ -1584,7 +1462,7 @@ export default function LaporanTransaksi() {
 
           <div className="p-4 rounded-2xl bg-[#FFFDF2] border border-[#FFE100] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm">
             <span className="font-bold text-[#260000]">
-              Rumus Perhitungan: Total Pendapatan ({formatRupiah(currentData.omzet)}) ÷{' '}
+              Rumus Perhitungan: Total Pendapatan ({formatRupiah(currentData.omzet)}) Ã·{' '}
               {currentData.totalTrx} Nota
             </span>
             <span className="font-black text-[#8C0000]">
@@ -1634,7 +1512,7 @@ export default function LaporanTransaksi() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-extrabold text-xs text-[#8C0000]">{item.nota}</span>
-                      <span className="text-xs text-gray-400">• {item.waktu}</span>
+                      <span className="text-xs text-gray-400">â€¢ {item.waktu}</span>
                       <span className="px-2.5 py-0.5 rounded-full bg-white text-[11px] font-bold text-[#260000] border border-gray-200">
                         {item.metode}
                       </span>
@@ -1644,7 +1522,7 @@ export default function LaporanTransaksi() {
                       <span className="font-normal text-xs text-gray-500">({item.kendaraan})</span>
                     </p>
                     <p className="text-xs text-gray-600 mt-0.5">
-                      Layanan: <span className="font-semibold">{item.layanan}</span> · Mekanik:{' '}
+                      Layanan: <span className="font-semibold">{item.layanan}</span> Â· Mekanik:{' '}
                       <span className="font-bold text-[#260000]">{item.mekanik}</span>
                     </p>
                   </div>
@@ -1960,7 +1838,20 @@ export default function LaporanTransaksi() {
                   </div>
                 </div>
 
-                <div className="p-4 sm:p-6 overflow-auto max-h-[680px] flex justify-center">
+                {previewLoading && (
+  <div className="bg-white p-6 text-center text-sm font-bold text-[#260000]">
+    Sedang menyiapkan laporan PDF...
+  </div>
+)}
+
+{previewError && (
+  <div className="bg-red-50 p-6 text-center text-sm text-[#8C0000]">
+    <p className="font-bold">Gagal memuat preview laporan</p>
+    <p>{previewError}</p>
+  </div>
+)}
+
+<div className={`p-4 sm:p-6 overflow-auto max-h-[680px] justify-center ${previewLoading || previewError ? 'hidden' : 'flex'}`}>
                   <div
                     id="mandalika-print-sheet"
                     style={{
@@ -1993,32 +1884,38 @@ export default function LaporanTransaksi() {
                       />
                     </div>
 
-                    {/* HALAMAN 2: DAFTAR SEMUA TRANSAKSI */}
-                    {includeAllNotes && (
-                      <div
-                        className={
-                          currentViewerPage === 2
-                            ? 'block print-only-page-2'
-                            : 'print-only-page-2'
-                        }
-                      >
-                        <ReportHeaderBanner
-                          activePeriodText={activePeriodText}
-                          todayReadable={todayReadable}
-                        />
-                        <ReportTransactionsSection
-                          previewData={previewData}
-                          activePeriodText={activePeriodText}
-                        />
-                        <ReportFooterBar
-                          userName={displayName}
-                          paperSize={paperSize}
-                          orientation={orientation}
-                          pageNumber={2}
-                          totalPages={totalViewerPages}
-                        />
-                      </div>
-                    )}
+                    {/* HALAMAN DAFTAR TRANSAKSI */}
+{includeAllNotes && notePages.map((rows, index) => (
+  <div
+    key={index}
+    className={
+      currentViewerPage === index + 2
+        ? 'block print-only-page-2'
+        : 'hidden print:block print-only-page-2'
+    }
+  >
+    <ReportHeaderBanner
+      activePeriodText={activePeriodText}
+      todayReadable={todayReadable}
+    />
+
+    <ReportTransactionsSection
+      previewData={{
+        ...previewData,
+        transactions: rows,
+      }}
+      activePeriodText={activePeriodText}
+    />
+
+    <ReportFooterBar
+      userName={displayName}
+      paperSize={paperSize}
+      orientation={orientation}
+      pageNumber={index + 2}
+      totalPages={totalViewerPages}
+    />
+  </div>
+))}
                   </div>
                 </div>
               </div>
@@ -2029,3 +1926,12 @@ export default function LaporanTransaksi() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
