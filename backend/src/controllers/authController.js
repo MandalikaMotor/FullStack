@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
@@ -64,10 +64,10 @@ const register = async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    await db.execute(
-      `INSERT INTO users
+    await db.query(
+      `INSERT INTO app.users
       (name, username, whatsapp, password_hash, role, status)
-      VALUES (?, ?, ?, ?, 'kasir', 'pending')`,
+      VALUES ($1, $2, $3, $4, 'kasir', 'pending')`,
       [
         fullName.trim(),
         normalizedUsername,
@@ -82,7 +82,7 @@ const register = async (req, res) => {
     });
 
   } catch (error) {
-    if (error.code === 'ER_DUP_ENTRY') {
+    if (error.code === '23505') {
       return res.status(409).json({
         success: false,
         message: 'Username sudah terdaftar'
@@ -117,7 +117,7 @@ const login = async (req, res) => {
       });
     }
 
-    const [users] = await db.execute(
+    const { rows: users } = await db.query(
       `SELECT
         id,
         name,
@@ -127,8 +127,8 @@ const login = async (req, res) => {
         role,
         status,
         token_version
-       FROM users
-       WHERE username = ?
+       FROM app.users
+       WHERE username = $1
        AND deleted_at IS NULL`,
       [username.trim().toLowerCase()]
     );
@@ -192,17 +192,17 @@ const login = async (req, res) => {
 
     // Mencatat aktivitas login terakhir
     // Sekaligus memastikan akun tidak berubah saat login
-    const [result] = await db.execute(
-      `UPDATE users
+    const result = await db.query(
+      `UPDATE app.users
        SET last_login_at = NOW()
-       WHERE id = ?
+       WHERE id = $1
        AND status = 'active'
        AND deleted_at IS NULL
-       AND token_version = ?`,
+       AND token_version = $2`,
       [user.id, user.token_version]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(403).json({
         success: false,
         message: 'Status akun berubah. Silakan login kembali'

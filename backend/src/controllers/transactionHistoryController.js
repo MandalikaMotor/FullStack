@@ -1,4 +1,20 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
+
+// Validasi format tanggal
+const isValidDate = (value) => {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value)
+  ) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00Z`);
+
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value &&
+    value.slice(0, 4) !== '0000';
+};
 
 // Menampilkan daftar riwayat transaksi
 const getTransactionHistory = async (req, res) => {
@@ -11,27 +27,58 @@ const getTransactionHistory = async (req, res) => {
       search
     } = req.query;
 
+    if (
+      (start_date !== undefined && !isValidDate(start_date)) ||
+      (end_date !== undefined && !isValidDate(end_date))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Format tanggal harus YYYY-MM-DD'
+      });
+    }
+
+    if (start_date && end_date && start_date > end_date) {
+      return res.status(400).json({
+        success: false,
+        message: 'Tanggal awal tidak boleh melebihi tanggal akhir'
+      });
+    }
+
     const conditions = [];
     const params = [];
 
+    const addParam = (value) => {
+      params.push(value);
+      return `$${params.length}`;
+    };
+
+    // Gunakan waktu WIB untuk transaksi Mandalika Motor
+    const transactionDate = `
+      COALESCE(
+        t.original_invoice_date,
+        (t.created_at AT TIME ZONE 'Asia/Jakarta')::DATE
+      )
+    `;
+
     // Kasir hanya melihat transaksi miliknya
     if (req.user.role === 'kasir') {
-      conditions.push('t.cashier_id = ?');
-      params.push(req.user.id);
+      conditions.push(
+        `t.cashier_id = ${addParam(req.user.id)}`
+      );
     }
 
     // Filter tanggal awal
     if (start_date) {
-      conditions.push('COALESCE(t.original_invoice_date, t.created_at) >= ?');
-      params.push(start_date);
+      conditions.push(
+        `${transactionDate} >= ${addParam(start_date)}::DATE`
+      );
     }
 
     // Filter tanggal akhir
     if (end_date) {
       conditions.push(
-        'COALESCE(t.original_invoice_date, t.created_at) < DATE_ADD(?, INTERVAL 1 DAY)'
+        `${transactionDate} <= ${addParam(end_date)}::DATE`
       );
-      params.push(end_date);
     }
 
     // Filter metode pembayaran
@@ -49,8 +96,9 @@ const getTransactionHistory = async (req, res) => {
         });
       }
 
-      conditions.push('t.payment_method = ?');
-      params.push(payment_method);
+      conditions.push(
+        `t.payment_method = ${addParam(payment_method)}`
+      );
     }
 
     // Filter status pembayaran
@@ -69,38 +117,52 @@ const getTransactionHistory = async (req, res) => {
         });
       }
 
-      conditions.push('t.payment_status = ?');
-      params.push(payment_status);
+      conditions.push(
+        `t.payment_status = ${addParam(payment_status)}`
+      );
     }
 
     // Pencarian transaksi
-    if (search) {
-      conditions.push(`
-        (
-          t.invoice_number LIKE ?
-          OR t.original_invoice_number LIKE ?
-          OR t.customer_name LIKE ?
-          OR t.license_plate LIKE ?
-          OR t.motorcycle LIKE ?
-        )
-      `);
+    if (search !== undefined) {
+      if (
+        typeof search !== 'string' ||
+        search.length > 200
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Kata kunci pencarian tidak valid'
+        });
+      }
 
-      const keyword = `%${search}%`;
+      if (search.trim()) {
+        const keyword = addParam(`%${search.trim()}%`);
 
-      params.push(keyword, keyword, keyword, keyword, keyword);
+        conditions.push(`
+          (
+            t.invoice_number ILIKE ${keyword}
+            OR t.original_invoice_number ILIKE ${keyword}
+            OR t.customer_name ILIKE ${keyword}
+            OR t.license_plate ILIKE ${keyword}
+            OR t.motorcycle ILIKE ${keyword}
+          )
+        `);
+      }
     }
 
     const whereClause = conditions.length
       ? `WHERE ${conditions.join(' AND ')}`
       : '';
 
-    const [transactions] = await db.execute(
+    const { rows: transactions } = await db.query(
       `SELECT
         t.id,
         t.invoice_number,
         t.source,
         t.original_invoice_number,
-        DATE_FORMAT(t.original_invoice_date, '%Y-%m-%d') AS original_invoice_date,
+        TO_CHAR(
+          t.original_invoice_date,
+          'YYYY-MM-DD'
+        ) AS original_invoice_date,
         t.customer_name,
         t.customer_phone,
         t.motorcycle,
@@ -116,10 +178,15 @@ const getTransactionHistory = async (req, res) => {
         t.change_amount,
         t.paid_at,
         t.created_at
-      FROM transactions t
-      JOIN users u ON t.cashier_id = u.id
+      FROM app.transactions t
+      JOIN app.users u ON t.cashier_id = u.id
       ${whereClause}
-      ORDER BY COALESCE(t.original_invoice_date, t.created_at) DESC, t.id DESC`,
+      ORDER BY
+        COALESCE(
+          t.original_invoice_date::TIMESTAMP,
+          t.created_at AT TIME ZONE 'Asia/Jakarta'
+        ) DESC,
+        t.id DESC`,
       params
     );
 
@@ -176,21 +243,25 @@ const getTransactionDetail = async (req, res) => {
     let accessCondition = '';
 
     if (req.user.role === 'kasir') {
-      accessCondition = 'AND t.cashier_id = ?';
+      accessCondition = 'AND t.cashier_id = $2';
       params.push(req.user.id);
     }
 
-    const [transactions] = await db.execute(
+    const { rows: transactions } = await db.query(
       `SELECT
-        t.*, DATE_FORMAT(t.original_invoice_date, '%Y-%m-%d') AS original_invoice_date,
+        t.*,
+        TO_CHAR(
+          t.original_invoice_date,
+          'YYYY-MM-DD'
+        ) AS original_invoice_date,
         u.name AS cashier_name,
         p.order_id,
         p.payment_type,
         p.transaction_status AS midtrans_status
-      FROM transactions t
-      JOIN users u ON t.cashier_id = u.id
-      LEFT JOIN payments p ON t.payment_id = p.id
-      WHERE t.id = ?
+      FROM app.transactions t
+      JOIN app.users u ON t.cashier_id = u.id
+      LEFT JOIN app.payments p ON t.payment_id = p.id
+      WHERE t.id = $1
       ${accessCondition}`,
       params
     );
@@ -204,7 +275,7 @@ const getTransactionDetail = async (req, res) => {
 
     const transaction = transactions[0];
 
-    const [items] = await db.execute(
+    const { rows: items } = await db.query(
       `SELECT
         id,
         item_type,
@@ -214,8 +285,8 @@ const getTransactionDetail = async (req, res) => {
         quantity,
         unit_price,
         subtotal
-      FROM transaction_items
-      WHERE transaction_id = ?
+      FROM app.transaction_items
+      WHERE transaction_id = $1
       ORDER BY id ASC`,
       [id]
     );

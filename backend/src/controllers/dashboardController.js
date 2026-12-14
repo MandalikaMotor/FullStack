@@ -1,122 +1,185 @@
-
-const db = require('../config/db');
+const db = require('../config/postgres');
 
 const getDashboard = async (req, res) => {
   try {
     const isKasir = req.user.role === 'kasir';
 
     const accessCondition = isKasir
-      ? 'AND t.cashier_id = ?'
+      ? 'AND t.cashier_id = $1'
       : '';
 
     const params = isKasir ? [req.user.id] : [];
 
+    // Tanggal berdasarkan zona waktu WIB
+    const todayWib = `
+      (NOW() AT TIME ZONE 'Asia/Jakarta')::DATE
+    `;
+
+    const paidDateWib = `
+      (t.paid_at AT TIME ZONE 'Asia/Jakarta')::DATE
+    `;
+
     // Ringkasan transaksi berhasil
-    const [summaryRows] = await db.execute(`
+    const { rows: summaryRows } = await db.query(`
       SELECT
         COUNT(*) AS total_transactions,
-        COALESCE(SUM(t.total_amount), 0) AS total_revenue,
+
+        COALESCE(
+          SUM(t.total_amount), 0
+        ) AS total_revenue,
+
         COALESCE(SUM(
           CASE
-            WHEN DATE(t.paid_at) = CURDATE()
+            WHEN ${paidDateWib} = ${todayWib}
             THEN t.total_amount
             ELSE 0
           END
         ), 0) AS today_revenue,
+
         COUNT(
           CASE
-            WHEN DATE(t.paid_at) = CURDATE()
+            WHEN ${paidDateWib} = ${todayWib}
             THEN 1
           END
         ) AS today_transactions
-      FROM transactions t
+
+      FROM app.transactions t
       WHERE t.payment_status = 'paid'
       ${accessCondition}
     `, params);
 
     // Ringkasan metode pembayaran
-    const [paymentRows] = await db.execute(`
+    const { rows: paymentRows } = await db.query(`
       SELECT
         t.payment_method,
         COUNT(*) AS total_transactions,
         SUM(t.total_amount) AS total_revenue
-      FROM transactions t
+
+      FROM app.transactions t
       WHERE t.payment_status = 'paid'
       ${accessCondition}
+
       GROUP BY t.payment_method
     `, params);
 
     // Pendapatan servis dan penjualan spare part
-    const [itemRows] = await db.execute(`
+    const { rows: itemRows } = await db.query(`
       SELECT
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
+            WHEN ti.item_type IN (
+              'spare_part',
+              'ocr_spare_part'
+            )
             THEN ti.subtotal
             ELSE 0
           END
         ), 0) AS spare_part_revenue,
+
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type IN ('service', 'manual_service')
+            WHEN ti.item_type IN (
+              'service',
+              'manual_service'
+            )
             THEN ti.subtotal
             ELSE 0
           END
         ), 0) AS service_revenue
-      FROM transaction_items ti
-      JOIN transactions t ON ti.transaction_id = t.id
+
+      FROM app.transaction_items ti
+      JOIN app.transactions t
+        ON ti.transaction_id = t.id
+
       WHERE t.payment_status = 'paid'
       ${accessCondition}
     `, params);
 
     // Stok spare part menipis
-    const [lowStock] = await db.execute(`
+    const { rows: lowStock } = await db.query(`
       SELECT
         id,
         sku AS kode,
         name AS nama,
         stock AS stok,
-        reserved_stock AS stokReservasi,
-        (stock - reserved_stock) AS stokTersedia,
-        minimum_stock AS minStok
-      FROM spare_parts
+        reserved_stock AS "stokReservasi",
+        (stock - reserved_stock) AS "stokTersedia",
+        minimum_stock AS "minStok"
+
+      FROM app.spare_parts
+
       WHERE is_active = TRUE
         AND (stock - reserved_stock) <= minimum_stock
+
       ORDER BY (stock - reserved_stock) ASC
     `);
 
     // Grafik pendapatan tujuh hari terakhir
-    const [revenueTrend] = await db.execute(`
+    const { rows: revenueTrend } = await db.query(`
       SELECT
-        DATE_FORMAT(t.paid_at, '%Y-%m-%d') AS date,
+        TO_CHAR(
+          t.paid_at AT TIME ZONE 'Asia/Jakarta',
+          'YYYY-MM-DD'
+        ) AS date,
+
         COUNT(*) AS total_transactions,
         SUM(t.total_amount) AS total_revenue
-      FROM transactions t
+
+      FROM app.transactions t
+
       WHERE t.payment_status = 'paid'
-        AND t.paid_at >= CURDATE() - INTERVAL 6 DAY
-        AND t.paid_at < CURDATE() + INTERVAL 1 DAY
+
+        AND t.paid_at >= (
+          (${todayWib} - 6)::TIMESTAMP
+          AT TIME ZONE 'Asia/Jakarta'
+        )
+
+        AND t.paid_at < (
+          (${todayWib} + 1)::TIMESTAMP
+          AT TIME ZONE 'Asia/Jakarta'
+        )
+
         ${accessCondition}
-      GROUP BY DATE_FORMAT(t.paid_at, '%Y-%m-%d')
+
+      GROUP BY TO_CHAR(
+        t.paid_at AT TIME ZONE 'Asia/Jakarta',
+        'YYYY-MM-DD'
+      )
+
       ORDER BY date ASC
     `, params);
 
     // Lima transaksi terbaru
-    const [recentTransactions] = await db.execute(`
+    const { rows: recentTransactions } = await db.query(`
       SELECT
         t.id,
         t.invoice_number,
         t.source,
         t.original_invoice_number,
-        DATE_FORMAT(t.original_invoice_date, '%Y-%m-%d') AS original_invoice_date,
+
+        TO_CHAR(
+          t.original_invoice_date,
+          'YYYY-MM-DD'
+        ) AS original_invoice_date,
+
         t.customer_name,
         t.total_amount,
         t.payment_method,
         t.payment_status,
         t.created_at
-      FROM transactions t
+
+      FROM app.transactions t
+
       WHERE 1 = 1
       ${accessCondition}
-      ORDER BY COALESCE(t.original_invoice_date, t.created_at) DESC, t.id DESC
+
+      ORDER BY
+        COALESCE(
+          t.original_invoice_date::TIMESTAMP,
+          t.created_at AT TIME ZONE 'Asia/Jakarta'
+        ) DESC,
+        t.id DESC
+
       LIMIT 5
     `, params);
 
@@ -127,27 +190,48 @@ const getDashboard = async (req, res) => {
       success: true,
       data: {
         summary: {
-          total_transactions: Number(summary.total_transactions),
-          total_revenue: Number(summary.total_revenue),
-          today_revenue: Number(summary.today_revenue),
-          today_transactions: Number(summary.today_transactions),
-          spare_part_revenue: Number(items.spare_part_revenue),
-          service_revenue: Number(items.service_revenue),
-          low_stock_count: lowStock.length
+          total_transactions:
+            Number(summary.total_transactions),
+
+          total_revenue:
+            Number(summary.total_revenue),
+
+          today_revenue:
+            Number(summary.today_revenue),
+
+          today_transactions:
+            Number(summary.today_transactions),
+
+          spare_part_revenue:
+            Number(items.spare_part_revenue),
+
+          service_revenue:
+            Number(items.service_revenue),
+
+          low_stock_count:
+            lowStock.length
         },
 
         payment_methods: paymentRows.map(row => ({
           payment_method: row.payment_method,
-          total_transactions: Number(row.total_transactions),
-          total_revenue: Number(row.total_revenue)
+
+          total_transactions:
+            Number(row.total_transactions),
+
+          total_revenue:
+            Number(row.total_revenue)
         })),
 
         low_stock: lowStock,
 
         revenue_trend: revenueTrend.map(row => ({
           date: row.date,
-          total_transactions: Number(row.total_transactions),
-          total_revenue: Number(row.total_revenue)
+
+          total_transactions:
+            Number(row.total_transactions),
+
+          total_revenue:
+            Number(row.total_revenue)
         })),
 
         recent_transactions: recentTransactions.map(row => ({

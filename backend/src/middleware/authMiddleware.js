@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const db = require('../config/db');
+const db = require('../config/postgres');
 
 // Memeriksa token dan status akun pengguna
 const authenticate = async (req, res, next) => {
@@ -44,7 +44,7 @@ const authenticate = async (req, res, next) => {
       });
     }
 
-    const [users] = await db.execute(
+    const { rows: users } = await db.query(
       `SELECT
         id,
         name,
@@ -53,8 +53,8 @@ const authenticate = async (req, res, next) => {
         role,
         status,
         token_version
-       FROM users
-       WHERE id = ?
+       FROM app.users
+       WHERE id = $1
        AND deleted_at IS NULL`,
       [decoded.id]
     );

@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
 const { randomUUID } = require('crypto');
 
 // Validasi data suku cadang
@@ -30,14 +30,29 @@ const validId = (id) =>
   id > 0 &&
   id <= 2147483647;
 
+// Rollback transaksi dengan aman
+const rollbackTransaction = async (connection) => {
+  if (!connection) return;
+
+  try {
+    await connection.query('ROLLBACK');
+  } catch (error) {
+    console.error('Rollback error:', error.message);
+    connection.release(true);
+    return false;
+  }
+
+  return true;
+};
+
 // Menampilkan daftar suku cadang
 const getSpareParts = async (req, res) => {
   try {
     const purchaseField = req.user.role === 'owner'
-      ? ', purchase_price AS hargaBeli'
+      ? ', purchase_price AS "hargaBeli"'
       : '';
 
-    const [rows] = await db.execute(
+    const { rows } = await db.query(
       `SELECT
         id,
         sku AS kode,
@@ -45,11 +60,11 @@ const getSpareParts = async (req, res) => {
         category AS kategori,
         selling_price AS harga,
         stock AS stok,
-        reserved_stock AS stokReservasi,
-        (stock - reserved_stock) AS stokTersedia,
-        minimum_stock AS minStok
+        reserved_stock AS "stokReservasi",
+        (stock - reserved_stock) AS "stokTersedia",
+        minimum_stock AS "minStok"
         ${purchaseField}
-      FROM spare_parts
+      FROM app.spare_parts
       WHERE is_active = TRUE
       ORDER BY name ASC`
     );
@@ -91,17 +106,18 @@ const createSparePart = async (req, res) => {
   let connection;
 
   try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
+    connection = await db.connect();
+    await connection.query('BEGIN');
 
     const kode = `SP-${randomUUID()}`;
 
-    const [result] = await connection.execute(
-      `INSERT INTO spare_parts
+    const result = await connection.query(
+      `INSERT INTO app.spare_parts
       (sku, name, category, purchase_price,
        selling_price, stock, reserved_stock,
        minimum_stock)
-      VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+      VALUES ($1, $2, $3, $4, $5, $6, 0, $7)
+      RETURNING id`,
       [
         kode,
         data.nama.trim(),
@@ -113,14 +129,16 @@ const createSparePart = async (req, res) => {
       ]
     );
 
+    const sparePartId = result.rows[0].id;
+
     if (data.stok > 0) {
-      await connection.execute(
-        `INSERT INTO stock_movements
+      await connection.query(
+        `INSERT INTO app.stock_movements
         (spare_part_id, user_id, movement_type,
          quantity, notes)
-        VALUES (?, ?, 'in', ?, ?)`,
+        VALUES ($1, $2, 'in', $3, $4)`,
         [
-          result.insertId,
+          sparePartId,
           req.user.id,
           data.stok,
           'Stok awal'
@@ -128,19 +146,22 @@ const createSparePart = async (req, res) => {
       );
     }
 
-    await connection.commit();
+    await connection.query('COMMIT');
 
     return res.status(201).json({
       success: true,
       message: 'Suku cadang berhasil ditambahkan',
       data: {
-        id: result.insertId,
+        id: sparePartId,
         kode
       }
     });
 
   } catch (error) {
-    if (connection) await connection.rollback();
+    if (connection) {
+      const rolledBack = await rollbackTransaction(connection);
+      if (!rolledBack) connection = null;
+    }
 
     console.error('Create spare part error:', error.message);
 
@@ -173,19 +194,19 @@ const updateSparePart = async (req, res) => {
   let connection;
 
   try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
+    connection = await db.connect();
+    await connection.query('BEGIN');
 
-    const [rows] = await connection.execute(
+    const { rows } = await connection.query(
       `SELECT stock, reserved_stock
-       FROM spare_parts
-       WHERE id = ? AND is_active = TRUE
+       FROM app.spare_parts
+       WHERE id = $1 AND is_active = TRUE
        FOR UPDATE`,
       [id]
     );
 
     if (rows.length === 0) {
-      await connection.rollback();
+      await connection.query('ROLLBACK');
 
       return res.status(404).json({
         success: false,
@@ -197,7 +218,7 @@ const updateSparePart = async (req, res) => {
     const reservedStock = rows[0].reserved_stock;
 
     if (oldStock !== data.stokSebelumnya) {
-      await connection.rollback();
+      await connection.query('ROLLBACK');
 
       return res.status(409).json({
         success: false,
@@ -206,7 +227,7 @@ const updateSparePart = async (req, res) => {
     }
 
     if (data.stok < reservedStock) {
-      await connection.rollback();
+      await connection.query('ROLLBACK');
 
       return res.status(409).json({
         success: false,
@@ -216,12 +237,12 @@ const updateSparePart = async (req, res) => {
 
     const difference = data.stok - oldStock;
 
-    await connection.execute(
-      `UPDATE spare_parts
-       SET name = ?, category = ?,
-           purchase_price = ?, selling_price = ?,
-           stock = ?, minimum_stock = ?
-       WHERE id = ?`,
+    await connection.query(
+      `UPDATE app.spare_parts
+       SET name = $1, category = $2,
+           purchase_price = $3, selling_price = $4,
+           stock = $5, minimum_stock = $6
+       WHERE id = $7`,
       [
         data.nama.trim(),
         data.kategori.trim(),
@@ -234,11 +255,11 @@ const updateSparePart = async (req, res) => {
     );
 
     if (difference !== 0) {
-      await connection.execute(
-        `INSERT INTO stock_movements
+      await connection.query(
+        `INSERT INTO app.stock_movements
         (spare_part_id, user_id, movement_type,
          quantity, notes)
-        VALUES (?, ?, ?, ?, ?)`,
+        VALUES ($1, $2, $3, $4, $5)`,
         [
           id,
           req.user.id,
@@ -249,7 +270,7 @@ const updateSparePart = async (req, res) => {
       );
     }
 
-    await connection.commit();
+    await connection.query('COMMIT');
 
     return res.json({
       success: true,
@@ -257,7 +278,10 @@ const updateSparePart = async (req, res) => {
     });
 
   } catch (error) {
-    if (connection) await connection.rollback();
+    if (connection) {
+      const rolledBack = await rollbackTransaction(connection);
+      if (!rolledBack) connection = null;
+    }
 
     console.error('Update spare part error:', error.message);
 
@@ -293,19 +317,19 @@ const restockSparePart = async (req, res) => {
   let connection;
 
   try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
+    connection = await db.connect();
+    await connection.query('BEGIN');
 
-    const [rows] = await connection.execute(
+    const { rows } = await connection.query(
       `SELECT stock, reserved_stock
-       FROM spare_parts
-       WHERE id = ? AND is_active = TRUE
+       FROM app.spare_parts
+       WHERE id = $1 AND is_active = TRUE
        FOR UPDATE`,
       [id]
     );
 
     if (rows.length === 0) {
-      await connection.rollback();
+      await connection.query('ROLLBACK');
 
       return res.status(404).json({
         success: false,
@@ -317,7 +341,7 @@ const restockSparePart = async (req, res) => {
     const reservedStock = rows[0].reserved_stock;
 
     if (newStock > 2147483647) {
-      await connection.rollback();
+      await connection.query('ROLLBACK');
 
       return res.status(400).json({
         success: false,
@@ -325,18 +349,18 @@ const restockSparePart = async (req, res) => {
       });
     }
 
-    await connection.execute(
-      `UPDATE spare_parts
-       SET stock = ?
-       WHERE id = ?`,
+    await connection.query(
+      `UPDATE app.spare_parts
+       SET stock = $1
+       WHERE id = $2`,
       [newStock, id]
     );
 
-    await connection.execute(
-      `INSERT INTO stock_movements
+    await connection.query(
+      `INSERT INTO app.stock_movements
       (spare_part_id, user_id, movement_type,
        quantity, notes)
-      VALUES (?, ?, 'in', ?, ?)`,
+      VALUES ($1, $2, 'in', $3, $4)`,
       [
         id,
         req.user.id,
@@ -345,7 +369,7 @@ const restockSparePart = async (req, res) => {
       ]
     );
 
-    await connection.commit();
+    await connection.query('COMMIT');
 
     return res.json({
       success: true,
@@ -356,7 +380,10 @@ const restockSparePart = async (req, res) => {
     });
 
   } catch (error) {
-    if (connection) await connection.rollback();
+    if (connection) {
+      const rolledBack = await rollbackTransaction(connection);
+      if (!rolledBack) connection = null;
+    }
 
     console.error('Restock error:', error.message);
 
@@ -384,19 +411,19 @@ const deleteSparePart = async (req, res) => {
   let connection;
 
   try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
+    connection = await db.connect();
+    await connection.query('BEGIN');
 
-    const [rows] = await connection.execute(
+    const { rows } = await connection.query(
       `SELECT reserved_stock
-       FROM spare_parts
-       WHERE id = ? AND is_active = TRUE
+       FROM app.spare_parts
+       WHERE id = $1 AND is_active = TRUE
        FOR UPDATE`,
       [id]
     );
 
     if (rows.length === 0) {
-      await connection.rollback();
+      await connection.query('ROLLBACK');
 
       return res.status(404).json({
         success: false,
@@ -405,7 +432,7 @@ const deleteSparePart = async (req, res) => {
     }
 
     if (rows[0].reserved_stock > 0) {
-      await connection.rollback();
+      await connection.query('ROLLBACK');
 
       return res.status(409).json({
         success: false,
@@ -413,15 +440,15 @@ const deleteSparePart = async (req, res) => {
       });
     }
 
-    await connection.execute(
-      `UPDATE spare_parts
+    await connection.query(
+      `UPDATE app.spare_parts
        SET is_active = FALSE
-       WHERE id = ? AND is_active = TRUE
+       WHERE id = $1 AND is_active = TRUE
        AND reserved_stock = 0`,
       [id]
     );
 
-    await connection.commit();
+    await connection.query('COMMIT');
 
     return res.json({
       success: true,
@@ -429,7 +456,10 @@ const deleteSparePart = async (req, res) => {
     });
 
   } catch (error) {
-    if (connection) await connection.rollback();
+    if (connection) {
+      const rolledBack = await rollbackTransaction(connection);
+      if (!rolledBack) connection = null;
+    }
 
     console.error('Delete spare part error:', error.message);
 

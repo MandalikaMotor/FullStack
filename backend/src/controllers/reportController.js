@@ -1,10 +1,10 @@
-
-const db = require('../config/db');
+const db = require('../config/postgres');
 
 const isValidDate = (value) => {
   if (
     typeof value !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(value)
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    value.startsWith('0000-')
   ) {
     return false;
   }
@@ -37,46 +37,83 @@ const getFinancialReport = async (req, res) => {
       });
     }
 
-    const conditions = ["t.payment_status = 'paid'"];
+    const conditions = [
+      "t.payment_status = 'paid'"
+    ];
+
     const params = [];
+
+    const addParam = (value) => {
+      params.push(value);
+      return `$${params.length}`;
+    };
 
     // Kasir hanya dapat melihat transaksi miliknya
     if (req.user.role === 'kasir') {
-      conditions.push('t.cashier_id = ?');
-      params.push(req.user.id);
-    }
-
-    if (start_date) {
-      conditions.push('t.paid_at >= ?');
-      params.push(start_date);
-    }
-
-    if (end_date) {
       conditions.push(
-        't.paid_at < DATE_ADD(?, INTERVAL 1 DAY)'
+        `t.cashier_id = ${addParam(req.user.id)}`
       );
-      params.push(end_date);
     }
 
-    const whereClause = `WHERE ${conditions.join(' AND ')}`;
+    // Filter tanggal awal berdasarkan WIB
+    if (start_date) {
+      const startParam = addParam(start_date);
+
+      conditions.push(`
+        t.paid_at >= (
+          ${startParam}::DATE::TIMESTAMP
+          AT TIME ZONE 'Asia/Jakarta'
+        )
+      `);
+    }
+
+    // Filter tanggal akhir berdasarkan WIB
+    if (end_date) {
+      const endParam = addParam(end_date);
+
+      conditions.push(`
+        t.paid_at < (
+          (${endParam}::DATE + 1)::TIMESTAMP
+          AT TIME ZONE 'Asia/Jakarta'
+        )
+      `);
+    }
+
+    const whereClause = `
+      WHERE ${conditions.join(' AND ')}
+    `;
 
     // Ringkasan pendapatan
-    const [summaryRows] = await db.execute(`
+    const { rows: summaryRows } = await db.query(`
       SELECT
         COUNT(*) AS total_transactions,
-        COALESCE(SUM(t.subtotal), 0) AS gross_revenue,
-        COALESCE(SUM(t.discount), 0) AS total_discount,
-        COALESCE(SUM(t.total_amount), 0) AS total_revenue
-      FROM transactions t
+
+        COALESCE(
+          SUM(t.subtotal), 0
+        ) AS gross_revenue,
+
+        COALESCE(
+          SUM(t.discount), 0
+        ) AS total_discount,
+
+        COALESCE(
+          SUM(t.total_amount), 0
+        ) AS total_revenue
+
+      FROM app.transactions t
+
       ${whereClause}
     `, params);
 
     // Pendapatan berdasarkan kategori
-    const [itemRows] = await db.execute(`
+    const { rows: itemRows } = await db.query(`
       SELECT
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
+            WHEN ti.item_type IN (
+              'spare_part',
+              'ocr_spare_part'
+            )
             THEN ti.subtotal
             ELSE 0
           END
@@ -84,7 +121,10 @@ const getFinancialReport = async (req, res) => {
 
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type IN ('service', 'manual_service')
+            WHEN ti.item_type IN (
+              'service',
+              'manual_service'
+            )
             THEN ti.subtotal
             ELSE 0
           END
@@ -92,7 +132,10 @@ const getFinancialReport = async (req, res) => {
 
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
+            WHEN ti.item_type IN (
+              'spare_part',
+              'ocr_spare_part'
+            )
             THEN ti.quantity
             ELSE 0
           END
@@ -100,49 +143,80 @@ const getFinancialReport = async (req, res) => {
 
         COALESCE(SUM(
           CASE
-            WHEN ti.item_type IN ('service', 'manual_service')
+            WHEN ti.item_type IN (
+              'service',
+              'manual_service'
+            )
             THEN ti.quantity
             ELSE 0
           END
         ), 0) AS services_sold
 
-      FROM transaction_items ti
-      JOIN transactions t ON ti.transaction_id = t.id
+      FROM app.transaction_items ti
+
+      JOIN app.transactions t
+        ON ti.transaction_id = t.id
+
       ${whereClause}
     `, params);
 
     // Rekap metode pembayaran
-    const [paymentRows] = await db.execute(`
+    const { rows: paymentRows } = await db.query(`
       SELECT
         t.payment_method,
         COUNT(*) AS total_transactions,
         SUM(t.total_amount) AS total_revenue
-      FROM transactions t
+
+      FROM app.transactions t
+
       ${whereClause}
+
       GROUP BY t.payment_method
     `, params);
 
     // Rekap pendapatan harian
-    const [dailyRows] = await db.execute(`
+    const { rows: dailyRows } = await db.query(`
       SELECT
-        DATE_FORMAT(t.paid_at, '%Y-%m-%d') AS date,
+        TO_CHAR(
+          t.paid_at AT TIME ZONE 'Asia/Jakarta',
+          'YYYY-MM-DD'
+        ) AS date,
+
         COUNT(*) AS total_transactions,
         SUM(t.total_amount) AS total_revenue
-      FROM transactions t
+
+      FROM app.transactions t
+
       ${whereClause}
-      GROUP BY DATE_FORMAT(t.paid_at, '%Y-%m-%d')
+
+      GROUP BY TO_CHAR(
+        t.paid_at AT TIME ZONE 'Asia/Jakarta',
+        'YYYY-MM-DD'
+      )
+
       ORDER BY date ASC
     `, params);
 
     // Rekap pendapatan bulanan
-    const [monthlyRows] = await db.execute(`
+    const { rows: monthlyRows } = await db.query(`
       SELECT
-        DATE_FORMAT(t.paid_at, '%Y-%m') AS month,
+        TO_CHAR(
+          t.paid_at AT TIME ZONE 'Asia/Jakarta',
+          'YYYY-MM'
+        ) AS month,
+
         COUNT(*) AS total_transactions,
         SUM(t.total_amount) AS total_revenue
-      FROM transactions t
+
+      FROM app.transactions t
+
       ${whereClause}
-      GROUP BY DATE_FORMAT(t.paid_at, '%Y-%m')
+
+      GROUP BY TO_CHAR(
+        t.paid_at AT TIME ZONE 'Asia/Jakarta',
+        'YYYY-MM'
+      )
+
       ORDER BY month ASC
     `, params);
 
@@ -156,43 +230,72 @@ const getFinancialReport = async (req, res) => {
       },
 
       summary: {
-        total_transactions: Number(summary.total_transactions),
-        gross_revenue: Number(summary.gross_revenue),
-        total_discount: Number(summary.total_discount),
-        total_revenue: Number(summary.total_revenue),
+        total_transactions:
+          Number(summary.total_transactions),
 
-        spare_part_revenue: Number(items.spare_part_revenue),
-        service_revenue: Number(items.service_revenue),
-        spare_parts_sold: Number(items.spare_parts_sold),
-        services_sold: Number(items.services_sold)
+        gross_revenue:
+          Number(summary.gross_revenue),
+
+        total_discount:
+          Number(summary.total_discount),
+
+        total_revenue:
+          Number(summary.total_revenue),
+
+        spare_part_revenue:
+          Number(items.spare_part_revenue),
+
+        service_revenue:
+          Number(items.service_revenue),
+
+        spare_parts_sold:
+          Number(items.spare_parts_sold),
+
+        services_sold:
+          Number(items.services_sold)
       },
 
       payment_methods: paymentRows.map(row => ({
         payment_method: row.payment_method,
-        total_transactions: Number(row.total_transactions),
-        total_revenue: Number(row.total_revenue)
+
+        total_transactions:
+          Number(row.total_transactions),
+
+        total_revenue:
+          Number(row.total_revenue)
       })),
 
       daily_report: dailyRows.map(row => ({
         date: row.date,
-        total_transactions: Number(row.total_transactions),
-        total_revenue: Number(row.total_revenue)
+
+        total_transactions:
+          Number(row.total_transactions),
+
+        total_revenue:
+          Number(row.total_revenue)
       })),
 
       monthly_report: monthlyRows.map(row => ({
         month: row.month,
-        total_transactions: Number(row.total_transactions),
-        total_revenue: Number(row.total_revenue)
+
+        total_transactions:
+          Number(row.total_transactions),
+
+        total_revenue:
+          Number(row.total_revenue)
       }))
     };
 
     // Informasi HPP hanya untuk owner
     if (req.user.role === 'owner') {
-      const [costRows] = await db.execute(`
+      const { rows: costRows } = await db.query(`
         SELECT
           COALESCE(SUM(
             CASE
-              WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
+              WHEN ti.item_type IN (
+                'spare_part',
+                'ocr_spare_part'
+              )
               THEN ti.quantity * ti.unit_cost
               ELSE 0
             END
@@ -200,19 +303,27 @@ const getFinancialReport = async (req, res) => {
 
           COUNT(
             CASE
-              WHEN ti.item_type IN ('spare_part', 'ocr_spare_part')
-                AND ti.unit_cost IS NULL
+              WHEN ti.item_type IN (
+                'spare_part',
+                'ocr_spare_part'
+              )
+              AND ti.unit_cost IS NULL
               THEN 1
             END
           ) AS missing_cost_count
 
-        FROM transaction_items ti
-        JOIN transactions t ON ti.transaction_id = t.id
+        FROM app.transaction_items ti
+
+        JOIN app.transactions t
+          ON ti.transaction_id = t.id
+
         ${whereClause}
       `, params);
 
       const cost = costRows[0];
-      const costComplete = Number(cost.missing_cost_count) === 0;
+
+      const costComplete =
+        Number(cost.missing_cost_count) === 0;
 
       const sparePartCost = costComplete
         ? Number(cost.spare_part_cost)
@@ -221,9 +332,11 @@ const getFinancialReport = async (req, res) => {
       report.financial = {
         spare_part_cost: sparePartCost,
 
-        spare_part_gross_profit_before_discount: costComplete
-          ? Number(items.spare_part_revenue) - sparePartCost
-          : null,
+        spare_part_gross_profit_before_discount:
+          costComplete
+            ? Number(items.spare_part_revenue) -
+              sparePartCost
+            : null,
 
         spare_part_cost_complete: costComplete,
 
@@ -239,7 +352,10 @@ const getFinancialReport = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Financial report error:', error.message);
+    console.error(
+      'Financial report error:',
+      error.message
+    );
 
     return res.status(500).json({
       success: false,

@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
 const snap = require('../config/midtrans');
 
 // Menentukan status pembayaran berdasarkan respons Midtrans
@@ -60,15 +60,15 @@ const settlePayment = async (orderId) => {
   let connection;
 
   try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
+    connection = await db.connect();
+    await connection.query('BEGIN');
 
     // Kunci pembayaran agar tidak diproses dua kali
-    const [payments] = await connection.execute(
+    const { rows: payments } = await connection.query(
       `SELECT id, order_id, gross_amount,
               transaction_status
-       FROM payments
-       WHERE order_id = ?
+       FROM app.payments
+       WHERE order_id = $1
        FOR UPDATE`,
       [orderId]
     );
@@ -89,12 +89,12 @@ const settlePayment = async (orderId) => {
     }
 
     // Ambil transaksi kasir yang terhubung
-    const [transactions] = await connection.execute(
+    const { rows: transactions } = await connection.query(
       `SELECT id, invoice_number, cashier_id,
               total_amount, payment_method,
               payment_status
-       FROM transactions
-       WHERE payment_id = ?
+       FROM app.transactions
+       WHERE payment_id = $1
        FOR UPDATE`,
       [payment.id]
     );
@@ -127,7 +127,7 @@ const settlePayment = async (orderId) => {
         );
       }
 
-      await connection.commit();
+      await connection.query('COMMIT');
 
       return {
         order_id: orderId,
@@ -150,11 +150,11 @@ const settlePayment = async (orderId) => {
 
     // Selesaikan reservasi jika pembayaran sudah final
     if (newStatus !== 'pending') {
-      const [parts] = await connection.execute(
+      const { rows: parts } = await connection.query(
         `SELECT spare_part_id,
                 SUM(quantity) AS quantity
-         FROM transaction_items
-         WHERE transaction_id = ?
+         FROM app.transaction_items
+         WHERE transaction_id = $1
            AND item_type = 'spare_part'
          GROUP BY spare_part_id
          ORDER BY spare_part_id ASC`,
@@ -166,7 +166,8 @@ const settlePayment = async (orderId) => {
 
         if (
           !Number.isSafeInteger(quantity) ||
-          quantity <= 0
+          quantity <= 0 ||
+          quantity > 2147483647
         ) {
           throw new Error('Jumlah reservasi tidak valid');
         }
@@ -174,37 +175,34 @@ const settlePayment = async (orderId) => {
         if (newStatus === 'paid') {
           // Pembayaran berhasil:
           // kurangi stok fisik dan stok reservasi
-          const [result] = await connection.execute(
-            `UPDATE spare_parts
-             SET stock = stock - ?,
-                 reserved_stock = reserved_stock - ?
-             WHERE id = ?
-               AND stock >= ?
-               AND reserved_stock >= ?`,
+          const result = await connection.query(
+            `UPDATE app.spare_parts
+             SET stock = stock - $1,
+                 reserved_stock = reserved_stock - $1
+             WHERE id = $2
+               AND stock >= $1
+               AND reserved_stock >= $1`,
             [
               quantity,
-              quantity,
-              part.spare_part_id,
-              quantity,
-              quantity
+              part.spare_part_id
             ]
           );
 
-          if (result.affectedRows !== 1) {
+          if (result.rowCount !== 1) {
             throw new Error(
               'Gagal menyelesaikan reservasi stok'
             );
           }
 
           // Catat pergerakan stok keluar
-          await connection.execute(
-            `INSERT INTO stock_movements (
+          await connection.query(
+            `INSERT INTO app.stock_movements (
               spare_part_id,
               user_id,
               movement_type,
               quantity,
               notes
-            ) VALUES (?, ?, ?, ?, ?)`,
+            ) VALUES ($1, $2, $3, $4, $5)`,
             [
               part.spare_part_id,
               transaction.cashier_id,
@@ -217,19 +215,18 @@ const settlePayment = async (orderId) => {
         } else {
           // Pembayaran gagal atau dibatalkan:
           // lepaskan reservasi tanpa mengurangi stok fisik
-          const [result] = await connection.execute(
-            `UPDATE spare_parts
-             SET reserved_stock = reserved_stock - ?
-             WHERE id = ?
-               AND reserved_stock >= ?`,
+          const result = await connection.query(
+            `UPDATE app.spare_parts
+             SET reserved_stock = reserved_stock - $1
+             WHERE id = $2
+               AND reserved_stock >= $1`,
             [
               quantity,
-              part.spare_part_id,
-              quantity
+              part.spare_part_id
             ]
           );
 
-          if (result.affectedRows !== 1) {
+          if (result.rowCount !== 1) {
             throw new Error(
               'Gagal melepaskan reservasi stok'
             );
@@ -239,11 +236,11 @@ const settlePayment = async (orderId) => {
     }
 
     // Perbarui status pembayaran Midtrans
-    await connection.execute(
-      `UPDATE payments
-       SET transaction_status = ?,
-           payment_type = ?
-       WHERE id = ?`,
+    await connection.query(
+      `UPDATE app.payments
+       SET transaction_status = $1,
+           payment_type = $2
+       WHERE id = $3`,
       [
         remotePayment.transaction_status,
         remotePayment.payment_type || null,
@@ -252,22 +249,21 @@ const settlePayment = async (orderId) => {
     );
 
     // Perbarui status transaksi kasir
-    await connection.execute(
-      `UPDATE transactions
-       SET payment_status = ?,
+    await connection.query(
+      `UPDATE app.transactions
+       SET payment_status = $1,
            paid_at = CASE
-             WHEN ? = 'paid' THEN NOW()
+             WHEN $1::TEXT = 'paid' THEN NOW()
              ELSE NULL
            END
-       WHERE id = ?`,
+       WHERE id = $2`,
       [
-        newStatus,
         newStatus,
         transaction.id
       ]
     );
 
-    await connection.commit();
+    await connection.query('COMMIT');
 
     return {
       order_id: orderId,
@@ -281,12 +277,16 @@ const settlePayment = async (orderId) => {
   } catch (error) {
     if (connection) {
       try {
-        await connection.rollback();
+        await connection.query('ROLLBACK');
+
       } catch (rollbackError) {
         console.error(
           'Settlement rollback error:',
           rollbackError.message
         );
+
+        connection.release(true);
+        connection = null;
       }
     }
 

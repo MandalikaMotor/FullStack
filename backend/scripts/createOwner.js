@@ -1,11 +1,12 @@
 require('dotenv').config();
 
-const db = require('../src/config/db');
+const db = require('../src/config/postgres');
 const bcrypt = require('bcryptjs');
 
 const createOwner = async () => {
   try {
     const name = 'Owner Mandalika Motor';
+
     const username = process.env.OWNER_USERNAME
       ?.trim().toLowerCase();
 
@@ -21,8 +22,8 @@ const createOwner = async () => {
       throw new Error('Konfigurasi akun Owner tidak valid');
     }
 
-    const [users] = await db.execute(
-      'SELECT id FROM users WHERE username = ?',
+    const { rows: users } = await db.query(
+      'SELECT id FROM app.users WHERE username = $1',
       [username]
     );
 
@@ -33,18 +34,30 @@ const createOwner = async () => {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    await db.execute(
-      `INSERT INTO users
-      (name, username, password_hash, role, status)
-      VALUES (?, ?, ?, 'owner', 'active')`,
+    await db.query(
+      `INSERT INTO app.users (
+        name,
+        username,
+        password_hash,
+        role,
+        status
+      ) VALUES (
+        $1, $2, $3, 'owner', 'active'
+      )`,
       [name, username, passwordHash]
     );
 
     console.log('Akun Owner berhasil dibuat!');
 
   } catch (error) {
-    console.error('Create owner error:', error.message);
+    if (error.code === '23505') {
+      console.error('Username sudah terdaftar');
+    } else {
+      console.error('Create owner error:', error.message);
+    }
+
     process.exitCode = 1;
+
   } finally {
     await db.end();
   }

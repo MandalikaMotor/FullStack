@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
 
 // Validasi data layanan servis
 const validData = (data) => {
@@ -26,13 +26,13 @@ const validId = (id) =>
 // Menampilkan daftar layanan servis
 const getServices = async (req, res) => {
   try {
-    const [rows] = await db.execute(
+    const { rows } = await db.query(
       `SELECT
         id,
         name AS nama,
         description AS deskripsi,
         price AS harga
-      FROM services
+      FROM app.services
       WHERE is_active = TRUE
       ORDER BY name ASC`
     );
@@ -69,10 +69,11 @@ const createService = async (req, res) => {
   }
 
   try {
-    const [result] = await db.execute(
-      `INSERT INTO services
+    const result = await db.query(
+      `INSERT INTO app.services
       (name, description, price)
-      VALUES (?, ?, ?)`,
+      VALUES ($1, $2, $3)
+      RETURNING id`,
       [
         data.nama.trim(),
         data.deskripsi?.trim() || null,
@@ -84,7 +85,7 @@ const createService = async (req, res) => {
       success: true,
       message: 'Layanan servis berhasil ditambahkan',
       data: {
-        id: result.insertId
+        id: result.rows[0].id
       }
     });
 
@@ -111,10 +112,10 @@ const updateService = async (req, res) => {
   }
 
   try {
-    const [result] = await db.execute(
-      `UPDATE services
-       SET name = ?, description = ?, price = ?
-       WHERE id = ? AND is_active = TRUE`,
+    const result = await db.query(
+      `UPDATE app.services
+       SET name = $1, description = $2, price = $3
+       WHERE id = $4 AND is_active = TRUE`,
       [
         data.nama.trim(),
         data.deskripsi?.trim() || null,
@@ -123,7 +124,7 @@ const updateService = async (req, res) => {
       ]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({
         success: false,
         message: 'Layanan servis tidak ditemukan'
@@ -157,14 +158,14 @@ const deleteService = async (req, res) => {
   }
 
   try {
-    const [result] = await db.execute(
-      `UPDATE services
+    const result = await db.query(
+      `UPDATE app.services
        SET is_active = FALSE
-       WHERE id = ? AND is_active = TRUE`,
+       WHERE id = $1 AND is_active = TRUE`,
       [id]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({
         success: false,
         message: 'Layanan servis tidak ditemukan'

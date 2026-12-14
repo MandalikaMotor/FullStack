@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
 const { randomUUID } = require('crypto');
 
 const importOcrTransaction = async (req, res) => {
@@ -28,14 +28,23 @@ const importOcrTransaction = async (req, res) => {
       });
     }
 
+    // Tanggal hari ini berdasarkan WIB
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
     const parsedDate = new Date(`${tanggal}T00:00:00Z`);
 
     if (
       typeof tanggal !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}$/.test(tanggal) ||
+      tanggal.startsWith('0000-') ||
       Number.isNaN(parsedDate.getTime()) ||
       parsedDate.toISOString().slice(0, 10) !== tanggal ||
-      tanggal > new Date().toISOString().slice(0, 10)
+      tanggal > today
     ) {
       return res.status(400).json({
         success: false,
@@ -152,13 +161,14 @@ const importOcrTransaction = async (req, res) => {
       });
     }
 
-    connection = await db.getConnection();
-    await connection.beginTransaction();
+    connection = await db.connect();
+    await connection.query('BEGIN');
 
     const invoiceNumber = `OCR-${randomUUID()}`;
 
-    const [result] = await connection.execute(
-      `INSERT INTO transactions (
+    // Simpan transaksi historis tanpa mengurangi stok
+    const result = await connection.query(
+      `INSERT INTO app.transactions (
         invoice_number,
         cashier_id,
         source,
@@ -174,9 +184,12 @@ const importOcrTransaction = async (req, res) => {
         payment_status,
         paid_at
       ) VALUES (
-        ?, ?, 'ocr', ?, ?, ?, ?, ?,
-        ?, 0, ?, ?, 'paid', ?
-      )`,
+        $1, $2, 'ocr', $3, $4::DATE,
+        $5, $6, $7, $8, 0, $8, $9,
+        'paid',
+        ($4::DATE::TIMESTAMP AT TIME ZONE 'Asia/Jakarta')
+      )
+      RETURNING id`,
       [
         invoiceNumber,
         req.user.id,
@@ -186,17 +199,16 @@ const importOcrTransaction = async (req, res) => {
         kendaraan?.trim() || null,
         mekanik?.trim() || null,
         subtotal,
-        subtotal,
         paymentMethod,
-        `${tanggal} 00:00:00`,
       ]
     );
 
-    const transactionId = result.insertId;
+    const transactionId = result.rows[0].id;
 
+    // Simpan rincian hasil OCR
     for (const item of validatedItems) {
-      await connection.execute(
-        `INSERT INTO transaction_items (
+      await connection.query(
+        `INSERT INTO app.transaction_items (
           transaction_id,
           item_type,
           item_name,
@@ -204,7 +216,9 @@ const importOcrTransaction = async (req, res) => {
           unit_price,
           unit_cost,
           subtotal
-        ) VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+        ) VALUES (
+          $1, $2, $3, $4, $5, NULL, $6
+        )`,
         [
           transactionId,
           item.type,
@@ -216,7 +230,7 @@ const importOcrTransaction = async (req, res) => {
       );
     }
 
-    await connection.commit();
+    await connection.query('COMMIT');
 
     return res.status(201).json({
       success: true,
@@ -240,10 +254,21 @@ const importOcrTransaction = async (req, res) => {
 
   } catch (error) {
     if (connection) {
-      await connection.rollback();
+      try {
+        await connection.query('ROLLBACK');
+
+      } catch (rollbackError) {
+        console.error(
+          'OCR rollback error:',
+          rollbackError.message
+        );
+
+        connection.release(true);
+        connection = null;
+      }
     }
 
-    if (error.code === 'ER_DUP_ENTRY') {
+    if (error.code === '23505') {
       return res.status(409).json({
         success: false,
         message: 'Nomor nota sudah pernah disimpan',

@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
 const bcrypt = require('bcryptjs');
 const { randomBytes } = require('crypto');
 
@@ -15,7 +15,7 @@ const generatePassword = () =>
 // Menampilkan daftar akun kasir
 const getCashiers = async (req, res) => {
   try {
-    const [users] = await db.execute(`
+    const { rows: users } = await db.query(`
       SELECT
         u.id,
         u.name,
@@ -26,14 +26,22 @@ const getCashiers = async (req, res) => {
         u.created_at,
         u.last_login_at,
         (
-          SELECT COUNT(*)
-          FROM transactions t
+          SELECT COUNT(*)::INTEGER
+          FROM app.transactions t
           WHERE t.cashier_id = u.id
           AND t.payment_status = 'paid'
-          AND t.paid_at >= CURDATE()
-          AND t.paid_at < CURDATE() + INTERVAL 1 DAY
+          AND t.paid_at >= (
+            DATE_TRUNC('day', NOW() AT TIME ZONE 'Asia/Jakarta')
+            AT TIME ZONE 'Asia/Jakarta'
+          )
+          AND t.paid_at < (
+            (
+              DATE_TRUNC('day', NOW() AT TIME ZONE 'Asia/Jakarta')
+              + INTERVAL '1 day'
+            ) AT TIME ZONE 'Asia/Jakarta'
+          )
         ) AS transactions_today
-      FROM users u
+      FROM app.users u
       WHERE u.role = 'kasir'
       AND u.deleted_at IS NULL
       ORDER BY u.created_at DESC
@@ -84,10 +92,11 @@ const createCashier = async (req, res) => {
       12
     );
 
-    const [result] = await db.execute(
-      `INSERT INTO users
+    const result = await db.query(
+      `INSERT INTO app.users
        (name, username, password_hash, role, status)
-       VALUES (?, ?, ?, 'kasir', 'active')`,
+       VALUES ($1, $2, $3, 'kasir', 'active')
+       RETURNING id`,
       [name, username, passwordHash]
     );
 
@@ -97,7 +106,7 @@ const createCashier = async (req, res) => {
       success: true,
       message: 'Akun kasir berhasil dibuat',
       data: {
-        id: result.insertId,
+        id: result.rows[0].id,
         name,
         username,
         status: 'active',
@@ -106,7 +115,7 @@ const createCashier = async (req, res) => {
     });
 
   } catch (error) {
-    if (error.code === 'ER_DUP_ENTRY') {
+    if (error.code === '23505') {
       return res.status(409).json({
         success: false,
         message: 'Username sudah digunakan'
@@ -148,16 +157,16 @@ const updateCashier = async (req, res) => {
       });
     }
 
-    const [result] = await db.execute(
-      `UPDATE users
-       SET name = ?, username = ?
-       WHERE id = ?
+    const result = await db.query(
+      `UPDATE app.users
+       SET name = $1, username = $2
+       WHERE id = $3
        AND role = 'kasir'
        AND deleted_at IS NULL`,
       [name, username, id]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({
         success: false,
         message: 'Akun kasir tidak ditemukan'
@@ -170,7 +179,7 @@ const updateCashier = async (req, res) => {
     });
 
   } catch (error) {
-    if (error.code === 'ER_DUP_ENTRY') {
+    if (error.code === '23505') {
       return res.status(409).json({
         success: false,
         message: 'Username sudah digunakan'
@@ -215,22 +224,18 @@ const updateCashierStatus = async (req, res) => {
 
     const previousStatuses = allowedPrevious[status];
 
-    const placeholders = previousStatuses
-      .map(() => '?')
-      .join(', ');
-
-    const [result] = await db.execute(
-      `UPDATE users
-       SET status = ?,
+    const result = await db.query(
+      `UPDATE app.users
+       SET status = $1,
            token_version = token_version + 1
-       WHERE id = ?
+       WHERE id = $2
        AND role = 'kasir'
        AND deleted_at IS NULL
-       AND status IN (${placeholders})`,
-      [status, id, ...previousStatuses]
+       AND status = ANY($3::VARCHAR[])`,
+      [status, id, previousStatuses]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(409).json({
         success: false,
         message: 'Akun tidak ditemukan atau perubahan status tidak diizinkan'
@@ -277,18 +282,18 @@ const resetCashierPassword = async (req, res) => {
       12
     );
 
-    const [result] = await db.execute(
-      `UPDATE users
-       SET password_hash = ?,
+    const result = await db.query(
+      `UPDATE app.users
+       SET password_hash = $1,
            token_version = token_version + 1
-       WHERE id = ?
+       WHERE id = $2
        AND role = 'kasir'
        AND deleted_at IS NULL
        AND status IN ('active', 'inactive')`,
       [passwordHash, id]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({
         success: false,
         message: 'Akun kasir tidak tersedia untuk reset password'
@@ -328,18 +333,18 @@ const deleteCashier = async (req, res) => {
       });
     }
 
-    const [result] = await db.execute(
-      `UPDATE users
+    const result = await db.query(
+      `UPDATE app.users
        SET deleted_at = NOW(),
            status = 'inactive',
            token_version = token_version + 1
-       WHERE id = ?
+       WHERE id = $1
        AND role = 'kasir'
        AND deleted_at IS NULL`,
       [id]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({
         success: false,
         message: 'Akun kasir tidak ditemukan'

@@ -1,4 +1,4 @@
-const db = require('../config/db');
+const db = require('../config/postgres');
 const { createHash, timingSafeEqual } = require('crypto');
 const { settlePayment } = require('../services/paymentSettlementService');
 
@@ -12,7 +12,7 @@ const createPayment = async (req, res) => {
 
 // Mengecek kepemilikan transaksi
 const findPayment = async (orderId, user) => {
-  const [payments] = await db.execute(
+  const { rows: payments } = await db.query(
     `SELECT
         p.id,
         p.order_id,
@@ -21,10 +21,10 @@ const findPayment = async (orderId, user) => {
         p.redirect_url,
         t.id AS transaction_id,
         t.cashier_id
-     FROM payments p
-     INNER JOIN transactions t
+     FROM app.payments p
+     INNER JOIN app.transactions t
        ON t.payment_id = p.id
-     WHERE p.order_id = ?`,
+     WHERE p.order_id = $1`,
     [orderId]
   );
 

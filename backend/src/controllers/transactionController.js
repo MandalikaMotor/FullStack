@@ -1,4 +1,4 @@
-﻿const db = require('../config/db');
+﻿const db = require('../config/postgres');
 const { randomUUID } = require('crypto');
 const { createSnapPayment } = require('../services/midtransService');
 
@@ -93,8 +93,8 @@ const createTransaction = async (req, res) => {
   let committed = false;
 
   try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
+    connection = await db.connect();
+    await connection.query('BEGIN');
 
     let subtotal = 0;
 
@@ -137,11 +137,11 @@ const createTransaction = async (req, res) => {
       .sort((a, b) => a - b);
 
     for (const partId of partIds) {
-      const [parts] = await connection.execute(
+      const { rows: parts } = await connection.query(
         `SELECT id, name, purchase_price,
                 selling_price, stock, reserved_stock
-         FROM spare_parts
-         WHERE id = ? AND is_active = TRUE
+         FROM app.spare_parts
+         WHERE id = $1 AND is_active = TRUE
          FOR UPDATE`,
         [partId]
       );
@@ -183,10 +183,10 @@ const createTransaction = async (req, res) => {
           );
         }
 
-        const [services] = await connection.execute(
+        const { rows: services } = await connection.query(
           `SELECT id, name, price
-           FROM services
-           WHERE id = ? AND is_active = TRUE`,
+           FROM app.services
+           WHERE id = $1 AND is_active = TRUE`,
           [item.service_id]
         );
 
@@ -303,12 +303,13 @@ const createTransaction = async (req, res) => {
     if (!isCash) {
       orderId = invoice_number;
 
-      const [paymentResult] = await connection.execute(
-        `INSERT INTO payments (
+      const paymentResult = await connection.query(
+        `INSERT INTO app.payments (
           order_id,
           gross_amount,
           transaction_status
-        ) VALUES (?, ?, ?)`,
+        ) VALUES ($1, $2, $3)
+        RETURNING id`,
         [
           orderId,
           total_amount,
@@ -316,12 +317,12 @@ const createTransaction = async (req, res) => {
         ]
       );
 
-      paymentId = paymentResult.insertId;
+      paymentId = paymentResult.rows[0].id;
     }
 
     // Simpan transaksi utama
-    const [result] = await connection.execute(
-      `INSERT INTO transactions (
+    const result = await connection.query(
+      `INSERT INTO app.transactions (
         invoice_number,
         cashier_id,
         customer_name,
@@ -339,10 +340,14 @@ const createTransaction = async (req, res) => {
         payment_id,
         paid_at
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?, ?,
-        CASE WHEN ? = 'paid' THEN NOW() ELSE NULL END
-      )`,
+        $1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12, $13, $14, $15,
+        CASE WHEN $16::TEXT = 'paid'
+          THEN NOW()
+          ELSE NULL
+        END
+      )
+      RETURNING id`,
       [
         invoice_number,
         req.user.id,
@@ -363,12 +368,12 @@ const createTransaction = async (req, res) => {
       ]
     );
 
-    const transactionId = result.insertId;
+    const transactionId = result.rows[0].id;
 
     // Simpan rincian transaksi
     for (const item of processedItems) {
-      await connection.execute(
-        `INSERT INTO transaction_items (
+      await connection.query(
+        `INSERT INTO app.transaction_items (
           transaction_id,
           item_type,
           service_id,
@@ -378,7 +383,10 @@ const createTransaction = async (req, res) => {
           unit_price,
           unit_cost,
           subtotal
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (
+          $1, $2, $3, $4, $5,
+          $6, $7, $8, $9
+        )`,
         [
           transactionId,
           item.item_type,
@@ -399,30 +407,30 @@ const createTransaction = async (req, res) => {
 
       if (isCash) {
         // Pembayaran tunai langsung mengurangi stok
-        const [stockResult] = await connection.execute(
-          `UPDATE spare_parts
-           SET stock = stock - ?
-           WHERE id = ?
-             AND (stock - reserved_stock) >= ?
+        const stockResult = await connection.query(
+          `UPDATE app.spare_parts
+           SET stock = stock - $1
+           WHERE id = $2
+             AND (stock - reserved_stock) >= $1
              AND is_active = TRUE`,
-          [quantity, partId, quantity]
+          [quantity, partId]
         );
 
-        if (stockResult.affectedRows !== 1) {
+        if (stockResult.rowCount !== 1) {
           throw transactionError(
             'Stok suku cadang tidak mencukupi',
             409
           );
         }
 
-        await connection.execute(
-          `INSERT INTO stock_movements (
+        await connection.query(
+          `INSERT INTO app.stock_movements (
             spare_part_id,
             user_id,
             movement_type,
             quantity,
             notes
-          ) VALUES (?, ?, ?, ?, ?)`,
+          ) VALUES ($1, $2, $3, $4, $5)`,
           [
             partId,
             req.user.id,
@@ -434,16 +442,16 @@ const createTransaction = async (req, res) => {
 
       } else {
         // Pembayaran digital hanya mereservasi stok
-        const [stockResult] = await connection.execute(
-          `UPDATE spare_parts
-           SET reserved_stock = reserved_stock + ?
-           WHERE id = ?
-             AND (stock - reserved_stock) >= ?
+        const stockResult = await connection.query(
+          `UPDATE app.spare_parts
+           SET reserved_stock = reserved_stock + $1
+           WHERE id = $2
+             AND (stock - reserved_stock) >= $1
              AND is_active = TRUE`,
-          [quantity, partId, quantity]
+          [quantity, partId]
         );
 
-        if (stockResult.affectedRows !== 1) {
+        if (stockResult.rowCount !== 1) {
           throw transactionError(
             'Stok suku cadang tidak mencukupi',
             409
@@ -453,7 +461,7 @@ const createTransaction = async (req, res) => {
     }
 
     // Simpan seluruh transaksi database
-    await connection.commit();
+    await connection.query('COMMIT');
     committed = true;
 
     // Lepaskan koneksi sebelum menghubungi Midtrans
@@ -507,11 +515,11 @@ const createTransaction = async (req, res) => {
       }
 
       // Simpan token dan URL pembayaran
-      await db.execute(
-        `UPDATE payments
-         SET snap_token = ?,
-             redirect_url = ?
-         WHERE id = ?`,
+      await db.query(
+        `UPDATE app.payments
+         SET snap_token = $1,
+             redirect_url = $2
+         WHERE id = $3`,
         [
           snapPayment.token,
           snapPayment.redirect_url,
@@ -557,12 +565,16 @@ const createTransaction = async (req, res) => {
   } catch (error) {
     if (connection && !committed) {
       try {
-        await connection.rollback();
+        await connection.query('ROLLBACK');
+
       } catch (rollbackError) {
         console.error(
           'Rollback error:',
           rollbackError.message
         );
+
+        connection.release(true);
+        connection = null;
       }
     }
 
