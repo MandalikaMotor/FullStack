@@ -182,7 +182,7 @@ const getTransactionDetail = async (req, res) => {
 
     const [transactions] = await db.execute(
       `SELECT
-        t.*,
+        t.*, DATE_FORMAT(t.original_invoice_date, '%Y-%m-%d') AS original_invoice_date,
         u.name AS cashier_name,
         p.order_id,
         p.payment_type,

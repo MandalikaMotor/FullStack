@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Search,
   Calendar,
@@ -15,154 +15,12 @@ import {
   Lock,
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatRupiah';
+import {
+  loadTransactionHistory,
+  loadTransactionNota,
+} from '../../services/historyService';
 
-const SAMPLE_TRANSACTIONS = [
-  {
-    id: 'MM-1112-007',
-    fullId: '#MM-20261112-007',
-    tanggal: 'Hari Ini',
-    waktu: '14.32',
-    pelanggan: 'Pak Rahman',
-    kendaraan: 'Vario 125 · DR 1234 AB',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
-    metode: 'QRIS',
-    total: 230000,
-    tunaiDiterima: 230000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Servis rutin ringan', qty: 1, harga: 75000 },
-      { deskripsi: 'Oli mesin 0.8 L', qty: 1, harga: 58000 },
-      { deskripsi: 'Kampas rem depan', qty: 1, harga: 65000 },
-      { deskripsi: 'Jasa servis kelistrikan', qty: 1, harga: 32000 },
-    ],
-  },
-  {
-    id: 'MM-1112-006',
-    fullId: '#MM-20261112-006',
-    tanggal: 'Hari Ini',
-    waktu: '13.58',
-    pelanggan: 'Bu Sari',
-    kendaraan: 'Honda Beat · DR 2210 CD',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
-    metode: 'QRIS',
-    total: 185000,
-    tunaiDiterima: 185000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Ganti oli & filter udara', qty: 1, harga: 105000 },
-      { deskripsi: 'Jasa servis ringan', qty: 1, harga: 80000 },
-    ],
-  },
-  {
-    id: 'MM-1112-005',
-    fullId: '#MM-20261112-005',
-    tanggal: 'Hari Ini',
-    waktu: '13.10',
-    pelanggan: 'Pak Joko',
-    kendaraan: 'Yamaha NMAX · DR 5521 EF',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
-    metode: 'Tunai',
-    total: 342000,
-    tunaiDiterima: 350000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Servis CVT', qty: 1, harga: 120000 },
-      { deskripsi: 'Oli mesin 1 L', qty: 1, harga: 75000 },
-      { deskripsi: 'Kampas rem belakang', qty: 1, harga: 85000 },
-      { deskripsi: 'Jasa servis manual', qty: 1, harga: 62000 },
-    ],
-  },
-  {
-    id: 'MM-1112-004',
-    fullId: '#MM-20261112-004',
-    tanggal: 'Hari Ini',
-    waktu: '12.45',
-    pelanggan: 'Dewi',
-    kendaraan: 'Vario 125 · DR 7788 GH',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
-    metode: 'VA BCA',
-    total: 95000,
-    tunaiDiterima: 0,
-    status: 'Menunggu',
-    items: [
-      { deskripsi: 'Busi NGK CPR9EA', qty: 1, harga: 30000 },
-      { deskripsi: 'Jasa cek kelistrikan', qty: 1, harga: 65000 },
-    ],
-  },
-  {
-    id: 'MM-1112-003',
-    fullId: '#MM-20261112-003',
-    tanggal: 'Hari Ini',
-    waktu: '11.20',
-    pelanggan: 'Lalu Ahmad',
-    kendaraan: 'Supra X · DR 3342 IJ',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
-    metode: 'QRIS',
-    total: 1250000,
-    tunaiDiterima: 1250000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Overhaul mesin & ganti piston set', qty: 1, harga: 850000 },
-      { deskripsi: 'Jasa turun mesin', qty: 1, harga: 400000 },
-    ],
-  },
-  {
-    id: 'MM-1112-002',
-    fullId: '#MM-20261112-002',
-    tanggal: 'Hari Ini',
-    waktu: '10.15',
-    pelanggan: 'Pak Hadi',
-    kendaraan: 'Scoopy · DR 9087 KL',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
-    metode: 'Tunai',
-    total: 160000,
-    tunaiDiterima: 200000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Oli MPX2 0.8 L + Oli Gardan', qty: 1, harga: 78000 },
-      { deskripsi: 'Jasa servis rutin', qty: 1, harga: 82000 },
-    ],
-  },
-  {
-    id: 'MM-1112-001',
-    fullId: '#MM-20261112-001',
-    tanggal: 'Hari Ini',
-    waktu: '09.05',
-    pelanggan: 'Ibu Ratna',
-    kendaraan: 'Mio M3 · DR 4410 MN',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
-    metode: 'VA BNI',
-    total: 275000,
-    tunaiDiterima: 0,
-    status: 'Menunggu',
-    items: [
-      { deskripsi: 'Ban luar 80/90-14', qty: 1, harga: 215000 },
-      { deskripsi: 'Jasa pasang ban', qty: 1, harga: 60000 },
-    ],
-  },
-  {
-    id: 'MM-1111-031',
-    fullId: '#MM-20261111-031',
-    tanggal: 'Kemarin',
-    waktu: 'Kemarin 16.40',
-    pelanggan: 'Rudi',
-    kendaraan: 'Beat · DR 1190 OP',
-    kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
-    metode: 'Tunai',
-    total: 120000,
-    tunaiDiterima: 0,
-    status: 'Dibatalkan',
-    items: [{ deskripsi: 'Servis CVT (Dibatalkan pelanggan)', qty: 1, harga: 120000 }],
-  },
-];
+
 
 export default function RiwayatTransaksi() {
   const user = JSON.parse(localStorage.getItem('user')) || {
@@ -182,9 +40,54 @@ export default function RiwayatTransaksi() {
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [dateScope, setDateScope] = useState(isOwner ? 'Semua' : 'Hari Ini');
   const [selectedNota, setSelectedNota] = useState(null);
+  const [transactions, setTransactions] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+
+    const loadHistory = async () => {
+      try {
+        const data = await loadTransactionHistory();
+
+        if (active) {
+          setTransactions(data);
+          setError('');
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err.response?.data?.message ||
+            'Gagal memuat riwayat transaksi'
+          );
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+
+    loadHistory();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleOpenNota = async (trx) => {
+    try {
+      const nota = await loadTransactionNota(trx.databaseId);
+      setSelectedNota(nota);
+    } catch (err) {
+      alert(
+        err.response?.data?.message ||
+        'Gagal mengambil detail nota'
+      );
+    }
+  };
 
   // Filter daftar transaksi (Kasir hanya melihat transaksi Hari Ini)
-  const filteredTransactions = SAMPLE_TRANSACTIONS.filter((trx) => {
+  const filteredTransactions = transactions.filter((trx) => {
     if (!isOwner && trx.tanggal !== 'Hari Ini') return false;
     if (isOwner && dateScope !== 'Semua' && trx.tanggal !== dateScope) return false;
 
@@ -199,6 +102,20 @@ export default function RiwayatTransaksi() {
 
     return matchSearch && matchStatus && matchMethod;
   });
+
+  const todayTransactions = transactions.filter(
+    (trx) => trx.tanggal === 'Hari Ini'
+  );
+
+  const todayRevenue = todayTransactions
+    .filter((trx) => trx.status === 'Lunas')
+    .reduce((sum, trx) => sum + trx.total, 0);
+
+  const pendingCount = transactions.filter(
+    (trx) =>
+      trx.status === 'Menunggu' &&
+      (isOwner || trx.tanggal === 'Hari Ini')
+  ).length;
 
   const handleShareWhatsApp = (nota) => {
     const pesan = `Halo ${nota.pelanggan}, berikut rincian nota servis Anda di *Mandalika Motor* (${nota.fullId}):\nKendaraan: ${nota.kendaraan}\nTotal: *${formatRupiah(nota.total)}*\nStatus: *${nota.status.toUpperCase()}*\nTerima kasih sudah servis!`;
@@ -232,7 +149,7 @@ export default function RiwayatTransaksi() {
 
           {/* Filter Pills Status */}
           <div className="flex flex-wrap gap-1.5">
-            {['Semua', 'Lunas', 'Menunggu', 'Dibatalkan'].map((st) => (
+            {['Semua', 'Lunas', 'Menunggu', 'Dibatalkan', 'Gagal'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -298,7 +215,7 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Total transaksi hari ini</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">23</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">{isLoading || error ? '-' : todayTransactions.length}</p>
           </div>
         </div>
 
@@ -308,7 +225,7 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Pendapatan hari ini</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">{formatRupiah(4875000)}</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">{isLoading || error ? '-' : formatRupiah(todayRevenue)}</p>
           </div>
         </div>
 
@@ -318,10 +235,28 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Menunggu pembayaran</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">5</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">{isLoading || error ? '-' : pendingCount}</p>
           </div>
         </div>
       </div>
+
+      {isLoading && (
+        <p className="text-sm text-gray-500" role="status">
+          Memuat riwayat transaksi...
+        </p>
+      )}
+
+      {error && (
+        <p className="text-sm text-red-700" role="alert">
+          {error}
+        </p>
+      )}
+
+      {!isLoading && !error && filteredTransactions.length === 0 && (
+        <p className="text-sm text-gray-500">
+          Tidak ada transaksi yang sesuai.
+        </p>
+      )}
 
       {/* TABEL RIWAYAT TRANSAKSI */}
       <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6">
@@ -341,8 +276,8 @@ export default function RiwayatTransaksi() {
             <tbody className="divide-y divide-gray-100">
               {filteredTransactions.map((trx) => (
                 <tr
-                  key={trx.id}
-                  onClick={() => setSelectedNota(trx)}
+                  key={trx.databaseId}
+                  onClick={() => handleOpenNota(trx)}
                   className="group hover:bg-[#FFFDF2] transition cursor-pointer"
                 >
                   <td className="py-3.5 pr-3 font-extrabold text-[#8C0000] whitespace-nowrap">
@@ -378,7 +313,7 @@ export default function RiwayatTransaksi() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedNota(trx);
+                          handleOpenNota(trx);
                         }}
                         className="w-8 h-8 rounded-xl bg-[#F5F1F1] group-hover:bg-[#FFE100] text-[#8C0000] group-hover:text-[#260000] inline-flex items-center justify-center transition cursor-pointer"
                         title="Lihat Nota Digital"
@@ -408,8 +343,8 @@ export default function RiwayatTransaksi() {
 
       {/* MODAL POP-OUT NOTA DIGITAL (SESUAI FIGMA) */}
       {selectedNota && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden my-auto">
+        <div className="print-reset-wrapper fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overflow-y-auto">
+          <div id="riwayat-print-sheet" className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden my-auto">
             {/* Header Merah Mandalika */}
             <div className="bg-[#8C0000] text-white p-5 flex items-start justify-between">
               <div className="flex items-center gap-3">
@@ -431,7 +366,7 @@ export default function RiwayatTransaksi() {
                 </div>
                 <button
                   onClick={() => setSelectedNota(null)}
-                  className="p-1.5 rounded-full bg-white text-[#8C0000] hover:bg-[#FFE100] hover:text-[#260000] transition cursor-pointer"
+                  className="screen-only-single-page p-1.5 rounded-full bg-white text-[#8C0000] hover:bg-[#FFE100] hover:text-[#260000] transition cursor-pointer"
                 >
                   <X size={15} strokeWidth={2.5} />
                 </button>
@@ -444,7 +379,7 @@ export default function RiwayatTransaksi() {
                 <div>
                   <p className="text-[11px] text-gray-400">Tanggal</p>
                   <p className="font-bold text-[#260000] mt-0.5">
-                    {todayShort} · {selectedNota.waktu}
+                    {selectedNota.tanggalLengkap} &middot; {selectedNota.waktu}
                   </p>
                 </div>
                 <div>
@@ -514,7 +449,7 @@ export default function RiwayatTransaksi() {
                   <div className="flex justify-between text-gray-500 pl-6">
                     <span>Subtotal</span>
                     <span className="font-bold text-[#260000]">
-                      {formatRupiah(selectedNota.total)}
+                      {formatRupiah(selectedNota.subtotal)}
                     </span>
                   </div>
 
@@ -525,7 +460,7 @@ export default function RiwayatTransaksi() {
                     </span>
                   </div>
 
-                  {selectedNota.metode === 'Tunai' && selectedNota.status === 'Lunas' && (
+                  {selectedNota.metode === 'Tunai' && selectedNota.status === 'Lunas' && selectedNota.tunaiDiterima != null && selectedNota.kembalian != null && (
                     <>
                       <div className="flex justify-between text-gray-500 pl-6 pt-0.5">
                         <span>Tunai diterima</span>
@@ -537,7 +472,7 @@ export default function RiwayatTransaksi() {
                         <span>Kembalian</span>
                         <span className="font-bold text-[#260000]">
                           {formatRupiah(
-                            Math.max(0, selectedNota.tunaiDiterima - selectedNota.total)
+                            selectedNota.kembalian ?? 0
                           )}
                         </span>
                       </div>
@@ -566,7 +501,7 @@ export default function RiwayatTransaksi() {
               </div>
 
               {/* 3 Tombol Aksi Bawah: WhatsApp, Unduh PDF, Cetak */}
-              <div className="grid grid-cols-3 gap-2 pt-2">
+              <div className="screen-only-single-page grid grid-cols-3 gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => handleShareWhatsApp(selectedNota)}

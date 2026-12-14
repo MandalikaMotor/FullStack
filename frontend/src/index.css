@@ -101,3 +101,61 @@
   }
 }
 
+
+/* Print khusus struk pembayaran kasir */
+@media print {
+  body:has(#pembayaran-berhasil-title) *:not(:has(#mandalika-print-sheet)):not(#mandalika-print-sheet):not(#mandalika-print-sheet *) {
+    display: none !important;
+  }
+
+  body:has(#pembayaran-berhasil-title) #mandalika-print-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: 420px !important;
+    margin: 0 auto !important;
+    animation: none !important;
+  }
+
+  body:has(#pembayaran-berhasil-title) .print-reset-wrapper {
+    animation: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+  }
+}
+
+/* Print khusus nota riwayat transaksi */
+@media print {
+  body:has(#riwayat-print-sheet) *:not(:has(#riwayat-print-sheet)):not(#riwayat-print-sheet):not(#riwayat-print-sheet *) {
+    display: none !important;
+  }
+
+  body:has(#riwayat-print-sheet) #riwayat-print-sheet {
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 420px !important;
+    margin: 0 auto !important;
+    overflow: visible !important;
+    animation: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body:has(#riwayat-print-sheet) #riwayat-print-sheet * {
+    visibility: visible !important;
+  }
+
+  body:has(#riwayat-print-sheet) .print-reset-wrapper {
+    position: static !important;
+    display: block !important;
+    background: transparent !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body:has(#riwayat-print-sheet) .screen-only-single-page {
+    display: none !important;
+  }
+}

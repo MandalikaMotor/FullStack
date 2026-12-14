@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Wrench,
   Box,
@@ -13,7 +13,8 @@ import {
   X,
   AlertCircle,
 } from 'lucide-react';
-import { getSpareparts, deductSparepartsStock } from '../../utils/sparepartStore';
+import { getSpareparts } from '../../services/sparepartService';
+import { createTransaction, getTransactionDetail, getPaymentStatus } from '../../services/transactionService';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
 
@@ -77,10 +78,24 @@ export default function TransaksiKasir() {
   const [pendingConfirmation, setPendingConfirmation] = useState(null);
   const [receiptNota, setReceiptNota] = useState(null);
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const paymentLock = useRef(false);
+  const [paymentUncertain, setPaymentUncertain] = useState(false);
+  const digitalStorageKey = `mandalika_pending_payment_${user.id || user.username || 'kasir'}`;
 
-  const loadParts = () => {
+  const [digitalPayment, setDigitalPayment] = useState(() => {
     try {
-      const data = getSpareparts() || [];
+      return JSON.parse(localStorage.getItem(digitalStorageKey)) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [digitalMessage, setDigitalMessage] = useState('');
+
+  const loadParts = async () => {
+    try {
+      const data = (await getSpareparts()) || [];
       setSpareparts(data);
       const savedCats = localStorage.getItem(CATEGORY_STORAGE_KEY);
       const baseCats = savedCats ? JSON.parse(savedCats) : DEFAULT_CATEGORIES;
@@ -121,12 +136,12 @@ export default function TransaksiKasir() {
 
   // Tambah Suku Cadang dari Pop-Out ke Nota
   const addPartToCart = (part) => {
-    if (part.stok <= 0) return;
+    if (part.stokTersedia <= 0) return;
 
     setCart((prev) => {
       const existing = prev.find((c) => c.id === part.id && c.type === 'part');
       if (existing) {
-        if (existing.qty >= part.stok) return prev;
+        if (existing.qty >= part.stokTersedia) return prev;
         return prev.map((c) =>
           c.id === part.id && c.type === 'part' ? { ...c, qty: c.qty + 1 } : c
         );
@@ -139,7 +154,7 @@ export default function TransaksiKasir() {
           nama: part.nama,
           harga: part.harga,
           qty: 1,
-          maxStok: part.stok,
+          maxStok: part.stokTersedia,
         },
       ];
     });
@@ -171,17 +186,29 @@ export default function TransaksiKasir() {
   // Tahap 1: Buka pop-out konfirmasi pembayaran
   const handleOpenConfirmation = (e) => {
     e.preventDefault();
-    if (cart.length === 0) return;
+    if (cart.length === 0 || paymentLock.current || paymentUncertain || digitalPayment) return;
+
+
+
+    if (paymentMethod === 'Tunai' && (!Number.isSafeInteger(Number(cashReceived)) || Number(cashReceived) < subtotal || Number(cashReceived) <= 0)) {
+      window.alert('Uang tunai tidak mencukupi atau tidak valid.');
+      return;
+    }
 
     const now = new Date();
     const randomNum = String(Math.floor(100 + Math.random() * 900));
     const notaCode = `MM-${now.getMonth() + 1}${now.getDate()}-${randomNum}`;
-    const paidCash = paymentMethod === 'Tunai' ? Number(cashReceived) || subtotal : subtotal;
+    const paidCash = paymentMethod === 'Tunai' ? Number(cashReceived) : subtotal;
     const changeAmount =
       paymentMethod === 'Tunai' ? Math.max(0, paidCash - subtotal) : 0;
 
     setPendingConfirmation({
-      nota: notaCode,
+      nota: 'Menunggu nomor nota',
+      customer_name: pelanggan.trim(),
+      customer_phone: noHp.trim(),
+      motorcycle: motor.trim(),
+      license_plate: platNomor.trim(),
+      mechanic_name: mekanik,
       tanggal: new Intl.DateTimeFormat('id-ID', {
         dateStyle: 'long',
         timeStyle: 'short',
@@ -201,32 +228,206 @@ export default function TransaksiKasir() {
   };
 
   // Tahap 2: Setelah dikonfirmasi benar, proses pembayaran & munculkan notifikasi berhasil
-  const handleConfirmPayment = () => {
-    if (!pendingConfirmation) return;
+  const handleConfirmPayment = async () => {
+    if (!pendingConfirmation || paymentLock.current || paymentUncertain || digitalPayment) return;
+
+
+
+    paymentLock.current = true;
+    setIsProcessing(true);
 
     try {
-      const usedParts = pendingConfirmation.items
-        .filter((c) => c.type === 'part')
-        .map((c) => ({ id: c.id, qty: c.qty }));
+      const confirmation = pendingConfirmation;
 
-      if (usedParts.length > 0) {
-        deductSparepartsStock(usedParts);
-        loadParts();
+      const payload = {
+        customer_name: confirmation.customer_name,
+        customer_phone: confirmation.customer_phone,
+        motorcycle: confirmation.motorcycle,
+        license_plate: confirmation.license_plate,
+        mechanic_name: confirmation.mechanic_name,
+        payment_method: confirmation.metode === 'Tunai' ? 'cash' : confirmation.metode === 'QRIS' ? 'qris' : 'virtual_account',
+        cash_received: confirmation.metode === 'Tunai' ? Number(confirmation.tunai) : null,
+        items: confirmation.items.map((item) =>
+          item.type === 'part'
+            ? {
+                item_type: 'spare_part',
+                spare_part_id: Number(item.id),
+                quantity: Number(item.qty),
+              }
+            : {
+                item_type: 'manual_service',
+                item_name: item.nama,
+                unit_price: Number(item.harga),
+                quantity: Number(item.qty),
+              }
+        ),
+      };
+
+      const response = await createTransaction(payload);
+      const data = response.data;
+
+      if (
+        response.success &&
+        confirmation.metode !== 'Tunai' &&
+        data?.payment_status === 'pending' &&
+        data.id &&
+        data.order_id
+      ) {
+        const pending = {
+          id: data.id,
+          order_id: data.order_id,
+          redirect_url: data.redirect_url || null,
+          total: Number(data.total_amount),
+          metode: confirmation.metode,
+        };
+
+        setDigitalPayment(pending);
+        localStorage.setItem(digitalStorageKey, JSON.stringify(pending));
+
+        setDigitalMessage(
+          data.redirect_url
+            ? 'Silakan lanjutkan pembayaran melalui Midtrans.'
+            : 'Pembayaran belum siap. Jangan membuat transaksi baru.'
+        );
+
+        setPendingConfirmation(null);
+        setCart([]);
+        setPelanggan('');
+        setNoHp('');
+        setMotor('');
+        setPlatNomor('');
+        setCashReceived('');
+
+        await loadParts();
+        window.dispatchEvent(new Event('spareparts-updated'));
+        return;
       }
-    } catch (err) {
-      console.error('Gagal mengurangi stok suku cadang:', err);
+
+      if (!response.success || data?.payment_status !== 'paid') {
+        throw new Error('Status transaksi belum dapat dipastikan.');
+      }
+
+      setReceiptNota({
+        ...confirmation,
+        nota: data.invoice_number,
+        subtotal: Number(data.total_amount),
+        tunai: Number(data.cash_received),
+        kembalian: Number(data.change_amount),
+        items: data.items.map((item, index) => ({
+          id: index,
+          type: item.item_type === 'spare_part' ? 'part' : 'servis',
+          nama: item.item_name,
+          harga: Number(item.unit_price),
+          qty: Number(item.quantity),
+        })),
+      });
+
+      setPendingConfirmation(null);
+      setShowSuccessPopup(true);
+
+      setCart([]);
+      setPelanggan('');
+      setNoHp('');
+      setMotor('');
+      setPlatNomor('');
+      setCashReceived('');
+
+      await loadParts();
+      window.dispatchEvent(new Event('spareparts-updated'));
+
+    } catch (error) {
+      const status = error.response?.status;
+
+      if ([400, 401, 403, 404, 409].includes(status)) {
+        window.alert(error.response?.data?.message || 'Transaksi ditolak.');
+      } else {
+        setPaymentUncertain(true);
+        setPendingConfirmation(null);
+        window.alert('Status transaksi belum dapat dipastikan. Periksa database atau riwayat transaksi sebelum mengulangi pembayaran.');
+      }
+    } finally {
+      paymentLock.current = false;
+      setIsProcessing(false);
     }
+  };
 
-    setReceiptNota(pendingConfirmation);
-    setPendingConfirmation(null);
-    setShowSuccessPopup(true);
+  const handleCheckDigitalPayment = async () => {
+    if (!digitalPayment || paymentLock.current) return;
 
-    setCart([]);
-    setPelanggan('');
-    setNoHp('');
-    setMotor('');
-    setPlatNomor('');
-    setCashReceived('');
+    paymentLock.current = true;
+    setIsProcessing(true);
+    setDigitalMessage('Memeriksa status pembayaran...');
+
+    try {
+      await getPaymentStatus(digitalPayment.order_id);
+
+      const response = await getTransactionDetail(digitalPayment.id);
+      const data = response.data;
+
+      if (!response.success || !data) {
+        throw new Error('Detail transaksi tidak ditemukan.');
+      }
+
+      if (data.order_id !== digitalPayment.order_id) {
+        throw new Error('Nomor pembayaran tidak sesuai.');
+      }
+
+      if (data.payment_status === 'paid') {
+        setReceiptNota({
+          nota: data.invoice_number,
+          tanggal: new Intl.DateTimeFormat('id-ID', {
+            dateStyle: 'long',
+            timeStyle: 'short',
+          }).format(new Date(data.paid_at || Date.now())),
+          kasir: data.cashier_name || user.name || 'Kasir',
+          role: 'Kasir',
+          pelanggan: data.customer_name || 'Pelanggan Umum',
+          kendaraan: [data.motorcycle, data.license_plate]
+            .filter(Boolean).join(' · ') || '-',
+          mekanik: data.mechanic_name || '-',
+          metode: data.payment_method === 'qris'
+            ? 'QRIS'
+            : 'Virtual Account',
+          subtotal: Number(data.total_amount),
+          tunai: 0,
+          kembalian: 0,
+          items: data.items.map((item, index) => ({
+            id: index,
+            type: item.item_type === 'spare_part' ? 'part' : 'servis',
+            nama: item.item_name,
+            harga: Number(item.unit_price),
+            qty: Number(item.quantity),
+          })),
+        });
+
+        localStorage.removeItem(digitalStorageKey);
+        setDigitalPayment(null);
+        setDigitalMessage('');
+        setShowSuccessPopup(true);
+
+        await loadParts();
+        window.dispatchEvent(new Event('spareparts-updated'));
+
+      } else if (['failed', 'cancelled'].includes(data.payment_status)) {
+        localStorage.removeItem(digitalStorageKey);
+        setDigitalPayment(null);
+        setDigitalMessage('');
+
+        await loadParts();
+        window.dispatchEvent(new Event('spareparts-updated'));
+
+        window.alert('Pembayaran gagal atau dibatalkan. Silakan buat transaksi baru.');
+
+      } else {
+        setDigitalMessage('Pembayaran masih menunggu. Selesaikan pembayaran lalu cek status kembali.');
+      }
+
+    } catch (error) {
+      setDigitalMessage('Status belum dapat diverifikasi. Coba cek kembali dan jangan membuat pembayaran baru.');
+    } finally {
+      paymentLock.current = false;
+      setIsProcessing(false);
+    }
   };
 
   const closeSuccessModal = () => {
@@ -557,7 +758,7 @@ export default function TransaksiKasir() {
 
             <button
               type="submit"
-              disabled={cart.length === 0}
+              disabled={cart.length === 0 || isProcessing || paymentUncertain || !!digitalPayment}
               className="w-full py-3 rounded-full bg-[#FFE100] hover:bg-[#f5d800] active:scale-[0.99] disabled:opacity-45 text-[#260000] font-extrabold text-xs sm:text-sm shadow-sm transition-all duration-150 cursor-pointer outline-none"
             >
               Proses & Cetak Nota Pembayaran
@@ -629,7 +830,7 @@ export default function TransaksiKasir() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
                   {filteredParts.map((part) => {
                     const inCartQty = getQtyInCart(part.id);
-                    const habis = part.stok <= 0 || inCartQty >= part.stok;
+                    const habis = part.stokTersedia <= 0 || inCartQty >= part.stokTersedia;
 
                     return (
                       <div
@@ -649,10 +850,10 @@ export default function TransaksiKasir() {
                             Stok:{' '}
                             <span
                               className={`font-bold ${
-                                part.stok < part.minStok ? 'text-red-600' : 'text-gray-700'
+                                part.stokTersedia < part.minStok ? 'text-red-600' : 'text-gray-700'
                               }`}
                             >
-                              {part.stok} pcs
+                              {part.stokTersedia} pcs
                             </span>
                             {inCartQty > 0 && (
                               <span className="ml-1.5 text-[#8C0000] font-extrabold">
@@ -721,7 +922,7 @@ export default function TransaksiKasir() {
               </div>
               <button
                 type="button"
-                onClick={() => setPendingConfirmation(null)}
+                disabled={isProcessing} onClick={() => { if (!paymentLock.current) setPendingConfirmation(null); }}
                 aria-label="Tutup konfirmasi pembayaran"
                 className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-white transition-all duration-150 cursor-pointer outline-none shrink-0"
               >
@@ -784,17 +985,17 @@ export default function TransaksiKasir() {
               <div className="pt-3 flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setPendingConfirmation(null)}
+                  disabled={isProcessing} onClick={() => { if (!paymentLock.current) setPendingConfirmation(null); }}
                   className="flex-1 py-2.5 rounded-full bg-gray-100 hover:bg-gray-200 active:scale-[0.98] text-[#260000] font-bold text-xs transition-all duration-150 cursor-pointer outline-none"
                 >
                   Periksa Lagi
                 </button>
                 <button
                   type="button"
-                  onClick={handleConfirmPayment}
+                  disabled={isProcessing || paymentUncertain} onClick={handleConfirmPayment}
                   className="flex-1 py-2.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] active:scale-[0.98] text-[#260000] font-extrabold text-xs transition-all duration-150 cursor-pointer outline-none"
                 >
-                  Ya, Konfirmasi Pembayaran
+                  {isProcessing ? 'Memproses...' : 'Ya, Konfirmasi Pembayaran'}
                 </button>
               </div>
             </div>
@@ -805,12 +1006,12 @@ export default function TransaksiKasir() {
       {/* POP-OUT NOTIFIKASI PEMBAYARAN BERHASIL & STRUK */}
       {showSuccessPopup && receiptNota && (
         <div
-          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          className="print-reset-wrapper animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="pembayaran-berhasil-title"
         >
-          <div className="animate-modal-panel bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
+          <div id="mandalika-print-sheet" className="animate-modal-panel bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
             <div className="bg-[#8C0000] text-white px-5 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 size={24} className="text-[#FFE100] shrink-0" />
@@ -827,7 +1028,7 @@ export default function TransaksiKasir() {
                 type="button"
                 onClick={closeSuccessModal}
                 aria-label="Tutup notifikasi pembayaran berhasil"
-                className="p-1.5 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white transition-all duration-150 cursor-pointer outline-none shrink-0"
+                className="screen-only-single-page p-1.5 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white transition-all duration-150 cursor-pointer outline-none shrink-0"
               >
                 <X size={16} />
               </button>
@@ -856,7 +1057,7 @@ export default function TransaksiKasir() {
                 </div>
               </div>
 
-              <div className="divide-y divide-gray-100 max-h-40 overflow-y-auto">
+              <div className="divide-y divide-gray-100 max-h-40 overflow-y-auto print:max-h-none print:overflow-visible">
                 {receiptNota.items.map((it) => (
                   <div key={`${it.type}-${it.id}`} className="py-2 flex justify-between">
                     <span>
@@ -880,7 +1081,7 @@ export default function TransaksiKasir() {
                 )}
               </div>
 
-              <div className="pt-3 flex gap-2">
+              <div className="screen-only-single-page pt-3 flex gap-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
