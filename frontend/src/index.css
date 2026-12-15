@@ -1,5 +1,78 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: "Poppins", sans-serif;
+    color: #260000;
+  }
+
+  body {
+    background-color: #f4f5f7;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* === PENYELARAS TAMPILAN NATURAL & PALET MANDALIKA MOTOR === */
+@layer utilities {
+  .rounded-3xl,
+  .rounded-2xl {
+    border-radius: 0.75rem !important; /* 12px */
+  }
+
+  button.rounded-full:not([class*="w-2"]):not([class*="w-3"]):not([class*="w-6"]):not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]),
+  a.rounded-full:not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]),
+  input.rounded-full,
+  select.rounded-full {
+    border-radius: 0.5rem !important; /* 8px */
+  }
+
+  main .bg-white.rounded-3xl,
+  main .bg-white.rounded-2xl,
+  main .bg-white.rounded-xl {
+    border: 1px solid rgba(38, 0, 0, 0.1) !important;
+    box-shadow: 0 1px 2px rgba(38, 0, 0, 0.03) !important;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  main textarea,
+  main select {
+    border-radius: 0.5rem !important;
+    border: 1px solid rgba(38, 0, 0, 0.15);
+    background-color: #f4f5f7;
+    color: #260000;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+  main textarea:focus,
+  main select:focus {
+    background-color: #ffffff;
+    border-color: #8c0000;
+    outline: none;
+  }
+
+  main thead th {
+    background-color: #f4f5f7;
+    color: rgba(38, 0, 0, 0.65);
+    font-weight: 700;
+    font-size: 0.75rem;
+    border-bottom: 1px solid rgba(38, 0, 0, 0.1);
+  }
+
+  main tbody tr:hover {
+    background-color: rgba(244, 245, 247, 0.8);
+  }
+}
+
 @media print {
   * {
     -webkit-print-color-adjust: exact !important;
@@ -100,4 +173,3 @@
     animation: none !important;
   }
 }
-

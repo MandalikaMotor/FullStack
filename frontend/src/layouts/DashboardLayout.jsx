@@ -105,38 +105,42 @@ export default function DashboardLayout({ roleLabel, menus }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#FBF8F8]">
-      {/* Top Bar Khusus Mobile */}
-      <header className="md:hidden flex items-center justify-between bg-[#8C0000] text-white px-4 py-3 shadow-md sticky top-0 z-30">
-        <div className="flex items-center gap-2">
-          <span className="w-7 h-7 rounded-lg bg-[#FFE100] text-[#8C0000] font-black flex items-center justify-center text-sm">
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#F4F5F7] text-[#260000]">
+      {/* Top Bar Khusus Mobile (Putih, Statis, Garis & Shadow) */}
+      <header className="md:hidden flex items-center justify-between bg-white text-[#260000] px-4 py-3 border-b border-[#260000]/10 shadow-[0_2px_8px_rgba(38,0,0,0.05)]">
+        <div className="flex items-center gap-2.5">
+          <span className="w-8 h-8 rounded-lg bg-[#8C0000] text-[#FFE100] font-black flex items-center justify-center text-sm shadow-2xs">
             M
           </span>
-          <span className="font-bold text-white text-sm">Mandalika Motor</span>
+          <span className="font-extrabold text-[#260000] text-sm">Mandalika Motor</span>
         </div>
-        <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-1 cursor-pointer">
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          className="p-1.5 text-[#8C0000] cursor-pointer"
+        >
           {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
         </button>
       </header>
 
-      {/* SIDEBAR PUTIH DENGAN BOX AKUN MERAH GELAP & BOX MENU MERAH */}
+      {/* SIDEBAR PUTIH DENGAN GARIS BATAS & SHADOW HALUS */}
       <aside
         className={`${
-          mobileMenuOpen ? 'fixed inset-0 top-12 z-20 flex' : 'hidden'
+          mobileMenuOpen ? 'fixed inset-0 top-14 z-20 flex' : 'hidden'
         } md:sticky md:top-0 md:h-screen md:flex ${
           isCollapsed
             ? 'md:w-[84px] md:min-w-[84px] md:max-w-[84px]'
             : 'md:w-[268px] md:min-w-[268px] md:max-w-[268px]'
-        } bg-white border-r border-gray-200/80 text-white flex-col justify-between p-4 shadow-2xs transition-[width,min-width,max-width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 overflow-y-auto overflow-x-hidden`}
+        } bg-white border-r border-[#260000]/10 shadow-[3px_0_14px_rgba(38,0,0,0.05)] text-[#260000] flex-col justify-between p-4 transition-[width,min-width,max-width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 overflow-y-auto overflow-x-hidden z-10`}
       >
         <div>
-          {/* Tombol Minimize Sidebar (Merah Sama Seperti Box Menu) */}
+          {/* Tombol Minimize Sidebar */}
           <div className={`hidden md:flex mb-3 ${isCollapsed ? 'justify-center' : 'justify-end'}`}>
             <button
               type="button"
               onClick={() => setIsCollapsed(!isCollapsed)}
               title={isCollapsed ? 'Perluas Sidebar' : 'Kecilkan Sidebar'}
-              className="p-1.5 rounded-xl bg-[#8C0000] text-[#FFE100] hover:bg-[#6E0000] transition-all duration-200 active:scale-95 cursor-pointer outline-none shadow-2xs"
+              className="p-1.5 rounded-lg bg-[#8C0000] text-[#FFE100] hover:bg-[#4A0000] transition-all duration-200 active:scale-95 cursor-pointer outline-none shadow-2xs"
             >
               {isCollapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
             </button>
@@ -145,27 +149,30 @@ export default function DashboardLayout({ roleLabel, menus }) {
           {/* Box Profil Akun (Merah Gelap) */}
           <div className="mb-5">
             {!isCollapsed ? (
-              <div className="bg-[#4A0000] border border-[#260000] rounded-2xl p-4 text-white shadow-sm">
-                <p className="text-xs font-bold text-[#FFE100] capitalize">{roleLabel}</p>
+              <div className="bg-[#4A0000] border border-[#260000] rounded-xl p-4 text-white shadow-xs">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-[#FFE100] capitalize">{roleLabel}</p>
+                  <span className="w-2 h-2 rounded-full bg-[#FFE100]" />
+                </div>
                 <h2 className="text-lg font-extrabold leading-tight mt-0.5 truncate">
                   {displayName}
                 </h2>
-                <p className="text-[11px] font-semibold text-red-100/85 mt-3 whitespace-nowrap">
+                <p className="text-[11px] font-semibold text-white/80 mt-3 whitespace-nowrap">
                   {todayFormatted}
                 </p>
               </div>
             ) : (
               <div
                 title={`${displayName} (${roleLabel})`}
-                className="w-12 h-12 mx-auto rounded-2xl bg-[#4A0000] border border-[#260000] text-[#FFE100] font-black text-xl flex items-center justify-center shadow-xs transition-transform duration-200 hover:scale-105"
+                className="w-12 h-12 mx-auto rounded-xl bg-[#4A0000] border border-[#260000] text-[#FFE100] font-black text-xl flex items-center justify-center shadow-xs transition-transform duration-200 hover:scale-105"
               >
                 {usernameInitial}
               </div>
             )}
           </div>
 
-          {/* Box-Box Menu Navigasi (Merah) */}
-          <nav className="space-y-2.5">
+          {/* Menu Navigasi Rata Kiri + Badge Angka di Ujung Kanan */}
+          <nav className="space-y-1.5">
             {menus.map((item) => {
               const Icon = item.icon;
               const active = location.pathname === item.path;
@@ -194,51 +201,51 @@ export default function DashboardLayout({ roleLabel, menus }) {
                       : ''
                   }
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`relative flex items-center rounded-2xl text-sm transition-all duration-200 ${
+                  className={`relative w-full flex items-center rounded-lg text-xs sm:text-sm transition-all duration-150 ${
                     isCollapsed
-                      ? 'w-12 h-12 mx-auto justify-center px-0'
-                      : 'h-11 px-4 justify-between'
+                      ? 'w-12 h-11 mx-auto justify-center px-0'
+                      : 'h-10 justify-start px-3 gap-3'
                   } ${
                     active
-                      ? 'bg-[#FFE100] text-[#260000] font-extrabold shadow-sm'
-                      : 'bg-[#8C0000] text-white font-semibold hover:bg-[#6E0000] shadow-2xs'
+                      ? 'bg-[#FFE100] text-[#260000] font-extrabold border-l-4 border-l-[#8C0000] shadow-2xs'
+                      : 'text-[#260000] font-semibold hover:bg-[#F4F5F7] border-l-4 border-l-transparent'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Icon size={20} className="shrink-0" />
-                    {!isCollapsed && (
-                      <span className="whitespace-nowrap truncate">{item.label}</span>
-                    )}
-                  </div>
+                  <Icon
+                    size={18}
+                    className={`shrink-0 ${active ? 'text-[#260000]' : 'text-[#8C0000]'}`}
+                  />
+                  {!isCollapsed && (
+                    <span className="whitespace-nowrap truncate">{item.label}</span>
+                  )}
 
-                  {/* Badge Angka saat Sidebar Terbuka */}
+                  {/* Badge Angka di Ujung Kanan saat Sidebar Terbuka */}
                   {!isCollapsed && hasAlert && (
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      className={`ml-auto relative inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-black tabular-nums shrink-0 ${
                         useHighlightBadge
-                          ? 'bg-[#FFE100] text-[#8C0000] animate-pulse'
+                          ? 'bg-[#8C0000] text-[#FFE100]'
                           : active
                             ? 'bg-[#260000] text-[#FFE100]'
                             : 'bg-[#FFE100] text-[#260000]'
                       }`}
                     >
-                      {badgeValue}
+                      {useHighlightBadge && (
+                        <span className="animate-ping absolute inset-0 rounded-md bg-[#8C0000] opacity-45" />
+                      )}
+                      <span className="relative">{badgeValue}</span>
                     </span>
                   )}
 
-                  {/* Titik Indikator saat Sidebar Dikecilkan */}
+                  {/* Titik Indikator Berkedip saat Sidebar Dikecilkan */}
                   {isCollapsed && hasAlert && (
-                    <span className="absolute top-2 right-2 flex h-2.5 w-2.5">
+                    <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
                       <span
                         className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-80 ${
-                          active ? 'bg-[#8C0000]' : 'bg-[#FFE100]'
+                          active ? 'bg-[#8C0000]' : 'bg-[#8C0000]'
                         }`}
                       />
-                      <span
-                        className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                          active ? 'bg-[#8C0000]' : 'bg-[#FFE100]'
-                        }`}
-                      />
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#8C0000]" />
                     </span>
                   )}
                 </Link>
@@ -247,68 +254,70 @@ export default function DashboardLayout({ roleLabel, menus }) {
           </nav>
         </div>
 
-        {/* Box Waktu Realtime (Khusus Kasir saat Sidebar Terbuka) & Box Keluar Akun Merah */}
-        <div className="mt-6 space-y-3">
+        {/* Box Waktu Realtime (Khusus Kasir saat Sidebar Terbuka) & Tombol Keluar Rata Kiri */}
+        <div className="mt-6 space-y-2.5">
           {!isOwner && !isCollapsed && (
-            <div className="bg-[#8C0000] rounded-2xl p-3.5 text-white shadow-2xs">
+            <div className="bg-[#8C0000] rounded-xl p-3.5 text-white shadow-2xs">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] text-red-100 whitespace-nowrap">Waktu Sekarang</p>
+                <p className="text-[11px] text-white/80 whitespace-nowrap">Waktu Sekarang</p>
                 <Clock size={13} className="text-[#FFE100]" />
               </div>
-              <p className="text-lg font-black tracking-wide text-[#FFE100] mt-0.5 tabular-nums whitespace-nowrap">
+              <p className="text-lg font-extrabold tracking-wide text-[#FFE100] mt-0.5 tabular-nums whitespace-nowrap">
                 {realtimeClock} WIB
               </p>
             </div>
           )}
 
           <button
+            type="button"
             onClick={handleLogout}
             title="Keluar Akun"
-            className={`flex items-center rounded-xl bg-[#8C0000] text-white hover:bg-[#FFE100] hover:text-[#260000] font-bold text-xs transition-all duration-200 cursor-pointer shadow-xs outline-none ${
+            className={`flex items-center rounded-lg bg-[#260000] text-white hover:bg-[#8C0000] hover:text-[#FFE100] font-bold text-xs transition-all duration-150 cursor-pointer shadow-2xs outline-none ${
               isCollapsed
-                ? 'w-12 h-11 mx-auto justify-center px-0'
-                : 'h-10 w-full justify-between px-4'
+                ? 'w-12 h-10 mx-auto justify-center px-0'
+                : 'h-10 w-full justify-start gap-3 px-3.5'
             }`}
           >
+            <LogOut size={16} className="shrink-0 text-[#FFE100]" />
             {!isCollapsed && <span className="whitespace-nowrap">Keluar Akun</span>}
-            <LogOut size={17} className="shrink-0" />
           </button>
         </div>
       </aside>
 
       {/* AREA KONTEN UTAMA */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Banner Top Bar Mandalika Motor */}
-        <div className="px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5">
-          <div className="bg-[#8C0000] rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-[#FFE100] text-[#8C0000] font-black text-xl flex items-center justify-center shrink-0">
-                M
-              </div>
-              <div>
-                <h1 className="text-base sm:text-lg font-extrabold text-white leading-tight">
-                  Mandalika Motor
-                </h1>
-                <p className="text-xs text-gray-200">Bengkel Motor Terbaik</p>
-              </div>
+        {/* HEADER ATAS PUTIH BERSIH, STATIS, PEMBATAS GARIS & SHADOW HALUS */}
+        <header className="hidden md:flex bg-white border-b border-[#260000]/10 shadow-[0_2px_8px_rgba(38,0,0,0.05)] px-6 lg:px-8 py-4 items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-lg bg-[#8C0000] text-[#FFE100] font-black text-xl flex items-center justify-center shrink-0 shadow-2xs">
+              M
             </div>
-
-            <div className="flex items-center gap-2.5">
-              {!isOwner && isCollapsed && (
-                <div className="hidden md:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#260000]/55 text-white text-xs font-bold tabular-nums">
-                  <Clock size={14} className="text-[#FFE100]" />
-                  <span className="text-[#FFE100] font-extrabold">{realtimeClock} WIB</span>
-                </div>
-              )}
-
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#16A34A] text-white text-xs font-bold shadow-xs">
-                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                <span>{isOwner ? 'Owner Aktif' : 'Kasir Aktif'}</span>
-                <CheckCircle2 size={15} />
-              </div>
+            <div>
+              <h1 className="text-base sm:text-lg font-extrabold text-[#260000] leading-tight">
+                Mandalika Motor
+              </h1>
+              <p className="text-xs text-[#260000]/60">Bengkel Motor Terbaik</p>
             </div>
           </div>
-        </div>
+
+          <div className="flex items-center gap-2.5">
+            {!isOwner && isCollapsed && (
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#F4F5F7] border border-[#260000]/12 text-[#260000] text-xs font-bold tabular-nums">
+                <Clock size={14} className="text-[#8C0000]" />
+                <span className="text-[#8C0000] font-extrabold">{realtimeClock} WIB</span>
+              </div>
+            )}
+
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#F4F5F7] border border-[#260000]/15 text-[#260000] text-xs font-bold">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#8C0000] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#8C0000]" />
+              </span>
+              <span>{isOwner ? 'Owner Aktif' : 'Kasir Aktif'}</span>
+              <CheckCircle2 size={14} className="text-[#8C0000]" />
+            </div>
+          </div>
+        </header>
 
         {/* Konten Halaman */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 w-full">

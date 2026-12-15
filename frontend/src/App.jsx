@@ -9,6 +9,7 @@ import {
   Users,
   Sparkles,
   Settings,
+  ScanText,
 } from 'lucide-react';
 import ProtectedRoute from './components/ProtectedRoute';
 import DashboardLayout from './layouts/DashboardLayout';
@@ -18,6 +19,7 @@ import TransaksiKasir from './pages/shared/TransaksiKasir';
 import RiwayatTransaksi from './pages/shared/RiwayatTransaksi';
 import StokSparepart from './pages/shared/StokSparepart';
 import LaporanTransaksi from './pages/shared/LaporanTransaksi';
+import OcrNotaKasir from './pages/kasir/OcrNotaKasir';
 import DashboardOwner from './pages/owner/DashboardOwner';
 import KelolaAkunKasir from './pages/owner/KelolaAkunKasir';
 import DeteksiAnomali from './pages/owner/DeteksiAnomali';
@@ -40,6 +42,7 @@ function getPendingAnomalyCount() {
 const kasirMenus = [
   { label: 'Main Dashboard', path: '/kasir/dashboard', icon: LayoutGrid },
   { label: 'Pembayaran Kasir', path: '/kasir/transaksi', icon: Receipt },
+  { label: 'Scan OCR Nota', path: '/kasir/ocr-nota', icon: ScanText },
   { label: 'Riwayat Transaksi', path: '/riwayat', icon: Clock },
   { label: 'Suku Cadang', path: '/stok', icon: Box },
   { label: 'Laporan Transaksi', path: '/laporan', icon: BarChart2 },
@@ -109,6 +112,11 @@ export default function App() {
             <Route path="/riwayat" element={<RiwayatTransaksi />} />
             <Route path="/stok" element={<StokSparepart />} />
             <Route path="/laporan" element={<LaporanTransaksi />} />
+
+            {/* Rute Khusus Kasir */}
+            <Route element={<ProtectedRoute allowedRoles={['kasir']} />}>
+              <Route path="/kasir/ocr-nota" element={<OcrNotaKasir />} />
+            </Route>
 
             {/* Rute Khusus Owner */}
             <Route element={<ProtectedRoute allowedRoles={['owner']} />}>

@@ -15,6 +15,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatRupiah';
+import CustomSelect from '../../components/CustomSelect';
 
 const SAMPLE_TRANSACTIONS = [
   {
@@ -25,7 +26,6 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Pak Rahman',
     kendaraan: 'Vario 125 · DR 1234 AB',
     kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
     metode: 'QRIS',
     total: 230000,
     tunaiDiterima: 230000,
@@ -45,7 +45,6 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Bu Sari',
     kendaraan: 'Honda Beat · DR 2210 CD',
     kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
     metode: 'QRIS',
     total: 185000,
     tunaiDiterima: 185000,
@@ -63,7 +62,6 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Pak Joko',
     kendaraan: 'Yamaha NMAX · DR 5521 EF',
     kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
     metode: 'Tunai',
     total: 342000,
     tunaiDiterima: 350000,
@@ -83,7 +81,6 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Dewi',
     kendaraan: 'Vario 125 · DR 7788 GH',
     kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
     metode: 'VA BCA',
     total: 95000,
     tunaiDiterima: 0,
@@ -101,7 +98,6 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Lalu Ahmad',
     kendaraan: 'Supra X · DR 3342 IJ',
     kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
     metode: 'QRIS',
     total: 1250000,
     tunaiDiterima: 1250000,
@@ -119,7 +115,6 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Pak Hadi',
     kendaraan: 'Scoopy · DR 9087 KL',
     kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
     metode: 'Tunai',
     total: 160000,
     tunaiDiterima: 200000,
@@ -137,7 +132,6 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Ibu Ratna',
     kendaraan: 'Mio M3 · DR 4410 MN',
     kasir: 'Bocil Kematian',
-    mekanik: 'Rafi',
     metode: 'VA BNI',
     total: 275000,
     tunaiDiterima: 0,
@@ -155,13 +149,19 @@ const SAMPLE_TRANSACTIONS = [
     pelanggan: 'Rudi',
     kendaraan: 'Beat · DR 1190 OP',
     kasir: 'Bocil Kematian',
-    mekanik: 'Dedi',
     metode: 'Tunai',
     total: 120000,
     tunaiDiterima: 0,
     status: 'Dibatalkan',
     items: [{ deskripsi: 'Servis CVT (Dibatalkan pelanggan)', qty: 1, harga: 120000 }],
   },
+];
+
+const METHOD_FILTER_OPTIONS = [
+  { label: 'Semua Metode', value: 'Semua' },
+  { label: 'QRIS', value: 'QRIS' },
+  { label: 'Tunai', value: 'Tunai' },
+  { label: 'Virtual Account', value: 'VA' },
 ];
 
 export default function RiwayatTransaksi() {
@@ -177,13 +177,18 @@ export default function RiwayatTransaksi() {
     year: 'numeric',
   }).format(new Date());
 
+  const dateFilterOptions = [
+    { label: 'Semua Tanggal', value: 'Semua' },
+    { label: `Hari Ini (${todayShort})`, value: 'Hari Ini' },
+    { label: 'Kemarin', value: 'Kemarin' },
+  ];
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [dateScope, setDateScope] = useState(isOwner ? 'Semua' : 'Hari Ini');
   const [selectedNota, setSelectedNota] = useState(null);
 
-  // Filter daftar transaksi (Kasir hanya melihat transaksi Hari Ini)
   const filteredTransactions = SAMPLE_TRANSACTIONS.filter((trx) => {
     if (!isOwner && trx.tanggal !== 'Hari Ini') return false;
     if (isOwner && dateScope !== 'Semua' && trx.tanggal !== dateScope) return false;
@@ -207,7 +212,6 @@ export default function RiwayatTransaksi() {
 
   return (
     <div className="space-y-5">
-      {/* Header Judul */}
       <div>
         <h2 className="text-2xl font-extrabold text-[#260000]">Riwayat Transaksi</h2>
         <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
@@ -218,7 +222,6 @@ export default function RiwayatTransaksi() {
       {/* Bar Pencarian, Filter Status, Tanggal & Metode */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Search Input */}
           <div className="relative w-full sm:w-64">
             <Search size={16} className="absolute left-3.5 top-3 text-gray-400" />
             <input
@@ -230,7 +233,6 @@ export default function RiwayatTransaksi() {
             />
           </div>
 
-          {/* Filter Pills Status */}
           <div className="flex flex-wrap gap-1.5">
             {['Semua', 'Lunas', 'Menunggu', 'Dibatalkan'].map((st) => (
               <button
@@ -248,25 +250,21 @@ export default function RiwayatTransaksi() {
           </div>
         </div>
 
-        {/* Filter Tanggal & Metode */}
+        {/* Filter Tanggal & Metode (Custom Dropdown Selaras Kategori) */}
         <div className="flex flex-wrap items-center gap-2">
           {isOwner ? (
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-gray-200 text-xs font-bold text-[#260000]">
-              <Calendar size={15} className="text-[#8C0000]" />
-              <select
-                value={dateScope}
-                onChange={(e) => setDateScope(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer"
-              >
-                <option value="Semua">Semua Tanggal</option>
-                <option value="Hari Ini">Hari Ini ({todayShort})</option>
-                <option value="Kemarin">Kemarin</option>
-              </select>
-            </div>
+            <CustomSelect
+              value={dateScope}
+              onChange={setDateScope}
+              options={dateFilterOptions}
+              icon={Calendar}
+              size="sm"
+              menuAlign="right"
+            />
           ) : (
             <div
               title="Kasir hanya dapat melihat transaksi hari ini"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-gray-200 text-xs font-bold text-[#260000]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-extrabold text-[#260000]"
             >
               <Calendar size={15} className="text-[#8C0000]" />
               <span>{todayShort}</span>
@@ -274,19 +272,14 @@ export default function RiwayatTransaksi() {
             </div>
           )}
 
-          <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-gray-200 text-xs font-bold text-[#260000]">
-            <Filter size={14} className="text-[#8C0000]" />
-            <select
-              value={methodFilter}
-              onChange={(e) => setMethodFilter(e.target.value)}
-              className="bg-transparent outline-none cursor-pointer"
-            >
-              <option value="Semua">Semua Metode</option>
-              <option value="QRIS">QRIS</option>
-              <option value="Tunai">Tunai</option>
-              <option value="VA">Virtual Account</option>
-            </select>
-          </div>
+          <CustomSelect
+            value={methodFilter}
+            onChange={setMethodFilter}
+            options={METHOD_FILTER_OPTIONS}
+            icon={Filter}
+            size="sm"
+            menuAlign="right"
+          />
         </div>
       </div>
 
@@ -365,8 +358,8 @@ export default function RiwayatTransaksi() {
                         trx.status === 'Lunas'
                           ? 'bg-green-100 text-green-700'
                           : trx.status === 'Menunggu'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-red-100 text-red-700'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-red-100 text-red-700'
                       }`}
                     >
                       {trx.status}
@@ -406,11 +399,10 @@ export default function RiwayatTransaksi() {
         </div>
       </div>
 
-      {/* MODAL POP-OUT NOTA DIGITAL (SESUAI FIGMA) */}
+      {/* MODAL POP-OUT NOTA DIGITAL (TANPA BAGIAN MEKANIK) */}
       {selectedNota && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overflow-y-auto">
           <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden my-auto">
-            {/* Header Merah Mandalika */}
             <div className="bg-[#8C0000] text-white p-5 flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#FFE100] text-[#8C0000] font-black text-xl flex items-center justify-center shrink-0">
@@ -438,7 +430,6 @@ export default function RiwayatTransaksi() {
               </div>
             </div>
 
-            {/* Metadata Transaksi */}
             <div className="p-5 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-y-3 gap-x-4">
                 <div>
@@ -459,17 +450,12 @@ export default function RiwayatTransaksi() {
                   <p className="text-[11px] text-gray-400">Kendaraan</p>
                   <p className="font-bold text-[#260000] mt-0.5">{selectedNota.kendaraan}</p>
                 </div>
-                <div>
-                  <p className="text-[11px] text-gray-400">Mekanik</p>
-                  <p className="font-bold text-[#260000] mt-0.5">{selectedNota.mekanik}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] text-gray-400">Metode</p>
+                <div className="col-span-2">
+                  <p className="text-[11px] text-gray-400">Metode Pembayaran</p>
                   <p className="font-bold text-[#260000] mt-0.5">{selectedNota.metode}</p>
                 </div>
               </div>
 
-              {/* Tabel Item Servis & Suku Cadang */}
               <div className="border border-gray-100 rounded-2xl overflow-hidden">
                 <div className="grid grid-cols-12 bg-[#F5F1F1] px-3.5 py-2 text-[10px] font-extrabold text-[#8C0000] uppercase">
                   <span className="col-span-6">Deskripsi</span>
@@ -495,16 +481,14 @@ export default function RiwayatTransaksi() {
                 </div>
               </div>
 
-              {/* Total, Stempel Lunas/Menunggu & Kembalian */}
               <div className="flex items-center justify-between gap-3 pt-1">
-                {/* Stempel Status */}
                 <div
                   className={`px-4 py-1.5 rounded-xl border-2 font-black text-base tracking-wider uppercase -rotate-6 select-none ${
                     selectedNota.status === 'Lunas'
                       ? 'border-[#16D629] text-[#16D629]'
                       : selectedNota.status === 'Menunggu'
-                      ? 'border-amber-500 text-amber-600'
-                      : 'border-red-600 text-red-600'
+                        ? 'border-amber-500 text-amber-600'
+                        : 'border-red-600 text-red-600'
                   }`}
                 >
                   {selectedNota.status}
@@ -546,7 +530,6 @@ export default function RiwayatTransaksi() {
                 </div>
               </div>
 
-              {/* QR Verifikasi Nota */}
               <div className="pt-3 border-t border-dashed border-gray-200 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-xl border border-gray-200 bg-white text-[#260000]">
@@ -565,7 +548,6 @@ export default function RiwayatTransaksi() {
                 </div>
               </div>
 
-              {/* 3 Tombol Aksi Bawah: WhatsApp, Unduh PDF, Cetak */}
               <div className="grid grid-cols-3 gap-2 pt-2">
                 <button
                   type="button"

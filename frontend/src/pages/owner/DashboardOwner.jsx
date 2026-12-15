@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BarChart,
@@ -9,155 +9,810 @@ import {
   ResponsiveContainer,
   CartesianGrid,
   Cell,
+  AreaChart,
+  Area,
+  PieChart,
+  Pie,
+  ReferenceDot,
 } from 'recharts';
 import {
-  Wallet,
-  Receipt,
-  Wrench,
-  Box,
   ArrowRight,
-  CheckCircle2,
-  Clock,
   AlertTriangle,
+  CalendarRange,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
 } from 'lucide-react';
 import { getSpareparts } from '../../utils/sparepartStore';
 import { formatRupiah } from '../../utils/formatRupiah';
+import DashboardKasir from '../kasir/DashboardKasir';
 
-const HOURLY_DATA = [
-  { jam: '08.00', omzet: 350000 },
-  { jam: '09.00', omzet: 550000 },
-  { jam: '10.00', omzet: 820000 },
-  { jam: '11.00', omzet: 1100000 },
-  { jam: '12.00', omzet: 450000 },
-  { jam: '13.00', omzet: 700000 },
-  { jam: '14.00', omzet: 950000 },
-  { jam: '15.00', omzet: 400000 },
+const MONTHS_ID = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
 ];
 
-const PAYMENT_SUMMARY = [
-  { metode: 'QRIS', jumlahTrx: 12, nominal: 2535000, color: 'bg-[#8C0000]' },
-  { metode: 'Tunai', jumlahTrx: 7, nominal: 1510000, color: 'bg-[#FFE100]' },
-  { metode: 'Virtual Account', jumlahTrx: 4, nominal: 830000, color: 'bg-[#260000]' },
+const MONTHS_FULL_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
+
+const DAYS_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+const AVAILABLE_YEARS = ['2026', '2025', '2024'];
+
+const PERIOD_DATA = {
+  Hari: {
+    periodeLabel: 'Hari Ini · 15 Desember 2026',
+    totalPendapatan: 4875000,
+    totalPendapatanShort: 'Rp 4,88 jt',
+    deltaPendapatan: '+12% dari kemarin',
+    jumlahTransaksi: '23 Nota',
+    deltaTransaksi: '+3 nota',
+    rataNilaiNota: formatRupiah(Math.round(4875000 / 23)),
+    deltaRata: '+4,1%',
+    trenPendapatan: [
+      { label: '08', nilai: 0.35 },
+      { label: '09', nilai: 0.55 },
+      { label: '10', nilai: 0.82 },
+      { label: '11', nilai: 1.1 },
+      { label: '12', nilai: 0.45 },
+      { label: '13', nilai: 0.7 },
+      { label: '14', nilai: 0.95 },
+      { label: '15', nilai: 0.4 },
+    ],
+    peakLabel: 'Puncak 11.00 · Rp 1,10 jt',
+    peakPoint: { label: '11', nilai: 1.1 },
+    metodeDonut: [
+      { nama: 'Tunai', persen: 36, nominal: 1755000, fill: '#8C0000' },
+      { nama: 'QRIS', persen: 34, nominal: 1657500, fill: '#FFE100' },
+      { nama: 'Transfer', persen: 30, nominal: 1462500, fill: '#260000' },
+    ],
+    topSpareparts: [
+      { nama: 'Oli mesin 0.8 L', terjual: 14 },
+      { nama: 'Kampas rem depan', terjual: 11 },
+      { nama: 'Busi iridium', terjual: 8 },
+      { nama: 'Filter udara', terjual: 6 },
+      { nama: 'Rantai & gir set', terjual: 4 },
+    ],
+    kategoriPendapatan: [
+      { kategori: 'Jasa Servis', nilai: 1.85, fill: '#8C0000' },
+      { kategori: 'Oli', nilai: 1.15, fill: '#4A0000' },
+      { kategori: 'Pengereman', nilai: 0.82, fill: '#FFE100' },
+      { kategori: 'Kelistrikan', nilai: 0.61, fill: '#260000' },
+      { kategori: 'Ban', nilai: 0.44, fill: '#8C0000' },
+    ],
+    jamRamai: [
+      { jam: '08', jumlah: 3, isPeak: false },
+      { jam: '09', jumlah: 4, isPeak: false },
+      { jam: '10', jumlah: 5, isPeak: false },
+      { jam: '11', jumlah: 7, isPeak: true },
+      { jam: '12', jumlah: 2, isPeak: false },
+      { jam: '13', jumlah: 2, isPeak: false },
+      { jam: '14', jumlah: 3, isPeak: false },
+      { jam: '15', jumlah: 2, isPeak: false },
+    ],
+    peakJamLabel: 'Puncak 11.00 · 7 nota',
+  },
+  Minggu: {
+    periodeLabel: '7 Hari Terakhir · dibandingkan minggu lalu',
+    totalPendapatan: 28450000,
+    totalPendapatanShort: 'Rp 28,45 jt',
+    deltaPendapatan: '+8,4%',
+    jumlahTransaksi: '134 Nota',
+    deltaTransaksi: '+14 nota',
+    rataNilaiNota: formatRupiah(Math.round(28450000 / 134)),
+    deltaRata: '+1,9%',
+    trenPendapatan: [
+      { label: 'Sen', nilai: 3.4 },
+      { label: 'Sel', nilai: 3.9 },
+      { label: 'Rab', nilai: 3.65 },
+      { label: 'Kam', nilai: 4.2 },
+      { label: 'Jum', nilai: 4.55 },
+      { label: 'Sab', nilai: 5.35 },
+      { label: 'Min', nilai: 3.4 },
+    ],
+    peakLabel: 'Puncak Sabtu · Rp 5,35 jt',
+    peakPoint: { label: 'Sab', nilai: 5.35 },
+    metodeDonut: [
+      { nama: 'Tunai', persen: 35, nominal: 9957500, fill: '#8C0000' },
+      { nama: 'QRIS', persen: 35, nominal: 9957500, fill: '#FFE100' },
+      { nama: 'Transfer', persen: 30, nominal: 8535000, fill: '#260000' },
+    ],
+    topSpareparts: [
+      { nama: 'Oli mesin 0.8 L', terjual: 52 },
+      { nama: 'Kampas rem depan', terjual: 39 },
+      { nama: 'Busi iridium', terjual: 31 },
+      { nama: 'Filter udara', terjual: 24 },
+      { nama: 'Rantai & gir set', terjual: 19 },
+    ],
+    kategoriPendapatan: [
+      { kategori: 'Jasa Servis', nilai: 10.6, fill: '#8C0000' },
+      { kategori: 'Oli', nilai: 6.8, fill: '#4A0000' },
+      { kategori: 'Pengereman', nilai: 4.7, fill: '#FFE100' },
+      { kategori: 'Kelistrikan', nilai: 3.6, fill: '#260000' },
+      { kategori: 'Ban', nilai: 2.75, fill: '#8C0000' },
+    ],
+    jamRamai: [
+      { jam: '08', jumlah: 14, isPeak: false },
+      { jam: '09', jumlah: 21, isPeak: false },
+      { jam: '10', jumlah: 28, isPeak: false },
+      { jam: '11', jumlah: 36, isPeak: true },
+      { jam: '12', jumlah: 12, isPeak: false },
+      { jam: '13', jumlah: 11, isPeak: false },
+      { jam: '14', jumlah: 15, isPeak: false },
+      { jam: '15', jumlah: 10, isPeak: false },
+    ],
+    peakJamLabel: 'Puncak 11.00 · 36 nota',
+  },
+  Bulan: {
+    periodeLabel: 'Periode: November 2026 · dibandingkan vs Oktober',
+    totalPendapatan: 87500000,
+    totalPendapatanShort: 'Rp 87,5 jt',
+    deltaPendapatan: '+6,7%',
+    jumlahTransaksi: '402 Nota',
+    deltaTransaksi: '+31 nota',
+    rataNilaiNota: 'Rp 218 rb',
+    deltaRata: '-0,8%',
+    trenPendapatan: [
+      { label: '1', nilai: 4.2 },
+      { label: '4', nilai: 4.5 },
+      { label: '7', nilai: 2.1 },
+      { label: '10', nilai: 2.6 },
+      { label: '13', nilai: 3.4 },
+      { label: '16', nilai: 1.9 },
+      { label: '19', nilai: 2.4 },
+      { label: '22', nilai: 3.7 },
+      { label: '25', nilai: 2.8 },
+      { label: '28', nilai: 3.9 },
+    ],
+    peakLabel: 'Puncak Rp 4,5 jt',
+    peakPoint: { label: '4', nilai: 4.5 },
+    metodeDonut: [
+      { nama: 'Tunai', persen: 36, nominal: 31500000, fill: '#8C0000' },
+      { nama: 'QRIS', persen: 33, nominal: 28875000, fill: '#FFE100' },
+      { nama: 'Transfer', persen: 31, nominal: 27125000, fill: '#260000' },
+    ],
+    topSpareparts: [
+      { nama: 'Oli mesin 0.8 L', terjual: 88 },
+      { nama: 'Kampas rem depan', terjual: 71 },
+      { nama: 'Busi iridium', terjual: 59 },
+      { nama: 'Filter udara', terjual: 47 },
+      { nama: 'Rantai & gir set', terjual: 36 },
+    ],
+    kategoriPendapatan: [
+      { kategori: 'Jasa Servis', nilai: 32.5, fill: '#8C0000' },
+      { kategori: 'Oli', nilai: 20.1, fill: '#4A0000' },
+      { kategori: 'Pengereman', nilai: 15.4, fill: '#FFE100' },
+      { kategori: 'Kelistrikan', nilai: 11.2, fill: '#260000' },
+      { kategori: 'Ban', nilai: 8.3, fill: '#8C0000' },
+    ],
+    jamRamai: [
+      { jam: '08', jumlah: 20, isPeak: false },
+      { jam: '09', jumlah: 36, isPeak: false },
+      { jam: '10', jumlah: 59, isPeak: false },
+      { jam: '11', jumlah: 76, isPeak: true },
+      { jam: '12', jumlah: 76, isPeak: false },
+      { jam: '13', jumlah: 59, isPeak: false },
+      { jam: '14', jumlah: 36, isPeak: false },
+      { jam: '15', jumlah: 20, isPeak: false },
+      { jam: '16', jumlah: 12, isPeak: false },
+      { jam: '17', jumlah: 9, isPeak: false },
+    ],
+    peakJamLabel: 'Puncak 11.00 · 76 nota',
+  },
+};
+
+const YEARLY_PRESETS = {
+  '2026': {
+    periodeLabel: 'Periode: Tahun 2026 · dibandingkan vs Tahun 2025',
+    totalPendapatan: 964200000,
+    totalPendapatanShort: 'Rp 964,2 jt',
+    deltaPendapatan: '+18,3%',
+    jumlahTransaksi: '4.418 Nota',
+    deltaTransaksi: '+512 nota',
+    rataNilaiNota: formatRupiah(Math.round(964200000 / 4418)),
+    deltaRata: '+3,4%',
+    trenPendapatan: [
+      { label: 'Jan', nilai: 68.5 },
+      { label: 'Feb', nilai: 71.2 },
+      { label: 'Mar', nilai: 74.8 },
+      { label: 'Apr', nilai: 79.0 },
+      { label: 'Mei', nilai: 82.4 },
+      { label: 'Jun', nilai: 85.1 },
+      { label: 'Jul', nilai: 81.6 },
+      { label: 'Agu', nilai: 84.9 },
+      { label: 'Sep', nilai: 86.2 },
+      { label: 'Okt', nilai: 82.0 },
+      { label: 'Nov', nilai: 87.5 },
+      { label: 'Des', nilai: 98.4 },
+    ],
+    peakLabel: 'Puncak Des · Rp 98,4 jt',
+    peakPoint: { label: 'Des', nilai: 98.4 },
+    metodeDonut: [
+      { nama: 'Tunai', persen: 33, nominal: Math.round(964200000 * 0.33), fill: '#8C0000' },
+      { nama: 'QRIS', persen: 38, nominal: Math.round(964200000 * 0.38), fill: '#FFE100' },
+      { nama: 'Transfer', persen: 29, nominal: Math.round(964200000 * 0.29), fill: '#260000' },
+    ],
+    topSpareparts: [
+      { nama: 'Oli mesin 0.8 L', terjual: 940 },
+      { nama: 'Kampas rem depan', terjual: 765 },
+      { nama: 'Busi iridium', terjual: 640 },
+      { nama: 'Filter udara', terjual: 520 },
+      { nama: 'Rantai & gir set', terjual: 410 },
+    ],
+    kategoriPendapatan: [
+      { kategori: 'Jasa Servis', nilai: 358.0, fill: '#8C0000' },
+      { kategori: 'Oli', nilai: 221.4, fill: '#4A0000' },
+      { kategori: 'Pengereman', nilai: 169.6, fill: '#FFE100' },
+      { kategori: 'Kelistrikan', nilai: 123.4, fill: '#260000' },
+      { kategori: 'Ban', nilai: 91.8, fill: '#8C0000' },
+    ],
+    jamRamai: [
+      { jam: '08', jumlah: 215, isPeak: false },
+      { jam: '09', jumlah: 390, isPeak: false },
+      { jam: '10', jumlah: 645, isPeak: false },
+      { jam: '11', jumlah: 830, isPeak: true },
+      { jam: '12', jumlah: 790, isPeak: false },
+      { jam: '13', jumlah: 620, isPeak: false },
+      { jam: '14', jumlah: 410, isPeak: false },
+      { jam: '15', jumlah: 260, isPeak: false },
+      { jam: '16', jumlah: 165, isPeak: false },
+      { jam: '17', jumlah: 103, isPeak: false },
+    ],
+    peakJamLabel: 'Puncak 11.00 · 830 nota',
+  },
+  '2025': {
+    periodeLabel: 'Periode: Tahun 2025 · dibandingkan vs Tahun 2024',
+    totalPendapatan: 815100000,
+    totalPendapatanShort: 'Rp 815,1 jt',
+    deltaPendapatan: '+11,6%',
+    jumlahTransaksi: '3.906 Nota',
+    deltaTransaksi: '+340 nota',
+    rataNilaiNota: formatRupiah(Math.round(815100000 / 3906)),
+    deltaRata: '+2,1%',
+    trenPendapatan: [
+      { label: 'Jan', nilai: 58.0 },
+      { label: 'Feb', nilai: 61.5 },
+      { label: 'Mar', nilai: 63.2 },
+      { label: 'Apr', nilai: 66.4 },
+      { label: 'Mei', nilai: 69.8 },
+      { label: 'Jun', nilai: 71.0 },
+      { label: 'Jul', nilai: 68.7 },
+      { label: 'Agu', nilai: 70.3 },
+      { label: 'Sep', nilai: 72.1 },
+      { label: 'Okt', nilai: 71.8 },
+      { label: 'Nov', nilai: 73.1 },
+      { label: 'Des', nilai: 76.2 },
+    ],
+    peakLabel: 'Puncak Des · Rp 76,2 jt',
+    peakPoint: { label: 'Des', nilai: 76.2 },
+    metodeDonut: [
+      { nama: 'Tunai', persen: 38, nominal: Math.round(815100000 * 0.38), fill: '#8C0000' },
+      { nama: 'QRIS', persen: 34, nominal: Math.round(815100000 * 0.34), fill: '#FFE100' },
+      { nama: 'Transfer', persen: 28, nominal: Math.round(815100000 * 0.28), fill: '#260000' },
+    ],
+    topSpareparts: [
+      { nama: 'Oli mesin 0.8 L', terjual: 810 },
+      { nama: 'Kampas rem depan', terjual: 640 },
+      { nama: 'Busi iridium', terjual: 515 },
+      { nama: 'Filter udara', terjual: 430 },
+      { nama: 'Rantai & gir set', terjual: 350 },
+    ],
+    kategoriPendapatan: [
+      { kategori: 'Jasa Servis', nilai: 302.5, fill: '#8C0000' },
+      { kategori: 'Oli', nilai: 187.4, fill: '#4A0000' },
+      { kategori: 'Pengereman', nilai: 143.2, fill: '#FFE100' },
+      { kategori: 'Kelistrikan', nilai: 104.2, fill: '#260000' },
+      { kategori: 'Ban', nilai: 77.8, fill: '#8C0000' },
+    ],
+    jamRamai: [
+      { jam: '08', jumlah: 185, isPeak: false },
+      { jam: '09', jumlah: 340, isPeak: false },
+      { jam: '10', jumlah: 560, isPeak: false },
+      { jam: '11', jumlah: 740, isPeak: true },
+      { jam: '12', jumlah: 705, isPeak: false },
+      { jam: '13', jumlah: 550, isPeak: false },
+      { jam: '14', jumlah: 360, isPeak: false },
+      { jam: '15', jumlah: 230, isPeak: false },
+      { jam: '16', jumlah: 150, isPeak: false },
+      { jam: '17', jumlah: 91, isPeak: false },
+    ],
+    peakJamLabel: 'Puncak 11.00 · 740 nota',
+  },
+  '2024': {
+    periodeLabel: 'Periode: Tahun 2024 · data tahunan',
+    totalPendapatan: 730400000,
+    totalPendapatanShort: 'Rp 730,4 jt',
+    deltaPendapatan: '+9,2%',
+    jumlahTransaksi: '3.566 Nota',
+    deltaTransaksi: '+215 nota',
+    rataNilaiNota: formatRupiah(Math.round(730400000 / 3566)),
+    deltaRata: '+1,5%',
+    trenPendapatan: [
+      { label: 'Jan', nilai: 52.4 },
+      { label: 'Feb', nilai: 55.0 },
+      { label: 'Mar', nilai: 57.3 },
+      { label: 'Apr', nilai: 59.8 },
+      { label: 'Mei', nilai: 61.2 },
+      { label: 'Jun', nilai: 63.0 },
+      { label: 'Jul', nilai: 60.5 },
+      { label: 'Agu', nilai: 62.1 },
+      { label: 'Sep', nilai: 63.8 },
+      { label: 'Okt', nilai: 64.9 },
+      { label: 'Nov', nilai: 65.7 },
+      { label: 'Des', nilai: 68.5 },
+    ],
+    peakLabel: 'Puncak Des · Rp 68,5 jt',
+    peakPoint: { label: 'Des', nilai: 68.5 },
+    metodeDonut: [
+      { nama: 'Tunai', persen: 42, nominal: Math.round(730400000 * 0.42), fill: '#8C0000' },
+      { nama: 'QRIS', persen: 31, nominal: Math.round(730400000 * 0.31), fill: '#FFE100' },
+      { nama: 'Transfer', persen: 27, nominal: Math.round(730400000 * 0.27), fill: '#260000' },
+    ],
+    topSpareparts: [
+      { nama: 'Oli mesin 0.8 L', terjual: 720 },
+      { nama: 'Kampas rem depan', terjual: 580 },
+      { nama: 'Busi iridium', terjual: 465 },
+      { nama: 'Filter udara', terjual: 385 },
+      { nama: 'Rantai & gir set', terjual: 310 },
+    ],
+    kategoriPendapatan: [
+      { kategori: 'Jasa Servis', nilai: 271.0, fill: '#8C0000' },
+      { kategori: 'Oli', nilai: 167.9, fill: '#4A0000' },
+      { kategori: 'Pengereman', nilai: 128.4, fill: '#FFE100' },
+      { kategori: 'Kelistrikan', nilai: 93.5, fill: '#260000' },
+      { kategori: 'Ban', nilai: 69.6, fill: '#8C0000' },
+    ],
+    jamRamai: [
+      { jam: '08', jumlah: 170, isPeak: false },
+      { jam: '09', jumlah: 310, isPeak: false },
+      { jam: '10', jumlah: 515, isPeak: false },
+      { jam: '11', jumlah: 675, isPeak: true },
+      { jam: '12', jumlah: 640, isPeak: false },
+      { jam: '13', jumlah: 500, isPeak: false },
+      { jam: '14', jumlah: 330, isPeak: false },
+      { jam: '15', jumlah: 210, isPeak: false },
+      { jam: '16', jumlah: 140, isPeak: false },
+      { jam: '17', jumlah: 86, isPeak: false },
+    ],
+    peakJamLabel: 'Puncak 11.00 · 675 nota',
+  },
+};
 
 const RECENT_TRANSACTIONS = [
   {
-    nota: 'MM-1112-007',
+    nota: 'MM-20261112-007',
+    waktu: '14:32',
+    kasir: 'Kasir 1',
     pelanggan: 'Pak Rahman · Vario 125',
     metode: 'QRIS',
     total: 230000,
-    status: 'Lunas',
+    status: 'Berhasil',
   },
   {
-    nota: 'MM-1112-006',
+    nota: 'MM-20261112-006',
+    waktu: '13:48',
+    kasir: 'Kasir 1',
     pelanggan: 'Bu Sari · Honda Beat',
-    metode: 'QRIS',
-    total: 185000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-005',
-    pelanggan: 'Pak Joko · Yamaha NMAX',
     metode: 'Tunai',
-    total: 342000,
-    status: 'Lunas',
+    total: 85000,
+    status: 'Berhasil',
   },
   {
-    nota: 'MM-1112-004',
+    nota: 'MM-20261112-005',
+    waktu: '12:15',
+    kasir: 'Kasir 2',
+    pelanggan: 'Pak Joko · Yamaha NMAX',
+    metode: 'Transfer',
+    total: 145000,
+    status: 'Berhasil',
+  },
+  {
+    nota: 'MM-20261112-004',
+    waktu: '11:40',
+    kasir: 'Kasir 2',
     pelanggan: 'Dewi · Vario 125',
-    metode: 'VA BCA',
-    total: 95000,
-    status: 'Menunggu',
-  },
-  {
-    nota: 'MM-1112-003',
-    pelanggan: 'Lalu Ahmad · Supra X',
     metode: 'QRIS',
-    total: 1250000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-001',
-    pelanggan: 'Ibu Ratna · Mio M3',
-    metode: 'VA BNI',
-    total: 275000,
+    total: 120000,
     status: 'Menunggu',
   },
-];
-
-const ACTIVE_SERVICES = [
   {
-    id: 'SRV-01',
-    pelanggan: 'Pak Rahman',
-    kendaraan: 'Vario 125 · DR 1234 AB',
-    layanan: 'Servis rutin ringan + ganti kampas rem',
-    mekanik: 'Dedi',
-    estimasi: 'Selesai',
+    nota: 'MM-20261112-003',
+    waktu: '10:22',
+    kasir: 'Kasir 1',
+    pelanggan: 'Lalu Ahmad · Supra X',
+    metode: 'Tunai',
+    total: 310000,
+    status: 'Berhasil',
   },
   {
-    id: 'SRV-02',
-    pelanggan: 'Bu Sari',
-    kendaraan: 'Honda Beat · DR 2210 CD',
-    layanan: 'Ganti oli mesin & filter udara',
-    mekanik: 'Rafi',
-    estimasi: 'Selesai',
-  },
-  {
-    id: 'SRV-03',
-    pelanggan: 'Pak Joko',
-    kendaraan: 'Yamaha NMAX · DR 5521 EF',
-    layanan: 'Servis CVT & kampas rem belakang',
-    mekanik: 'Rafi',
-    estimasi: 'Dikerjakan',
-  },
-  {
-    id: 'SRV-04',
-    pelanggan: 'Dewi',
-    kendaraan: 'Vario 125 · DR 7788 GH',
-    layanan: 'Cek kelistrikan & ganti busi',
-    mekanik: 'Dedi',
-    estimasi: 'Dikerjakan',
-  },
-  {
-    id: 'SRV-05',
-    pelanggan: 'Lalu Ahmad',
-    kendaraan: 'Supra X · DR 3342 IJ',
-    layanan: 'Overhaul mesin & setel rantai',
-    mekanik: 'Rafi',
-    estimasi: 'Dikerjakan',
-  },
-  {
-    id: 'SRV-06',
-    pelanggan: 'Ibu Ratna',
-    kendaraan: 'Mio M3 · DR 4410 MN',
-    layanan: 'Ganti ban luar depan & belakang',
-    mekanik: 'Dedi',
-    estimasi: 'Dikerjakan',
+    nota: 'MM-20261112-002',
+    waktu: '09:05',
+    kasir: 'Kasir 1',
+    pelanggan: 'Ibu Ratna · Mio M3',
+    metode: 'Transfer',
+    total: 65000,
+    status: 'Berhasil',
   },
 ];
 
-function ExactOmzetTooltip({ active, payload }) {
-  if (!active || !payload || !payload.length) return null;
+function formatJutaLabel(nominal) {
+  const jt = nominal / 1000000;
+  return `Rp ${jt.toFixed(1).replace('.', ',')} jt`;
+}
 
-  const nominal = Number(payload[0].value) || 0;
+function formatMonthIndo(ym) {
+  if (!ym) return 'Nov 2026';
+  const [yr, mo] = ym.split('-');
+  const idx = Number(mo) - 1;
+  return `${MONTHS_FULL_ID[idx] || mo} ${yr}`;
+}
+
+function formatDateIndo(iso) {
+  if (!iso) return '-';
+  const [yr, mo, dy] = iso.split('-');
+  const idx = Number(mo) - 1;
+  return `${Number(dy)} ${MONTHS_ID[idx] || mo} ${yr}`;
+}
+
+function useOutsideClose(ref, onClose) {
+  useEffect(() => {
+    const handler = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) {
+        onClose();
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [ref, onClose]);
+}
+
+/* 1. Custom Dropdown Tahun (selaras tema Mandalika Motor) */
+function YearDropdown({ value, onChange, prefix = '' }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  useOutsideClose(boxRef, () => setOpen(false));
 
   return (
-    <div className="px-3.5 py-2 rounded-xl bg-[#260000] text-[#FFE100] font-black text-xs sm:text-sm shadow-lg border border-[#8C0000]/50 whitespace-nowrap">
-      {formatRupiah(nominal)}
+    <div ref={boxRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="inline-flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg bg-white border border-[#260000]/15 hover:border-[#8C0000] text-xs font-extrabold text-[#260000] shadow-2xs transition cursor-pointer outline-none"
+      >
+        <span>{prefix ? `${prefix} ${value}` : value}</span>
+        <ChevronDown
+          size={14}
+          className={`text-[#8C0000] transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 mt-1.5 w-36 bg-white rounded-xl border border-[#260000]/15 shadow-lg p-1.5 z-40">
+          {AVAILABLE_YEARS.map((yr) => {
+            const active = yr === value;
+            return (
+              <button
+                key={yr}
+                type="button"
+                onClick={() => {
+                  onChange(yr);
+                  setOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center justify-between ${
+                  active
+                    ? 'bg-[#260000] text-[#FFE100]'
+                    : 'text-[#260000] hover:bg-[#F4F5F7]'
+                }`}
+              >
+                <span>{prefix ? `${prefix} ${yr}` : yr}</span>
+                {active && <span className="w-1.5 h-1.5 rounded-full bg-[#FFE100]" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* 2. Custom Dropdown Bulan (menggantikan popup biru browser pada image_5907cb) */
+function MonthPickerDropdown({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [selYear, selMonth] = (value || '2026-01').split('-');
+  const [viewYear, setViewYear] = useState(selYear || '2026');
+  const boxRef = useRef(null);
+
+  useOutsideClose(boxRef, () => setOpen(false));
+
+  useEffect(() => {
+    if (selYear) setViewYear(selYear);
+  }, [selYear]);
+
+  const handleSelectMonth = (monthIdx) => {
+    const mm = String(monthIdx + 1).padStart(2, '0');
+    onChange(`${viewYear}-${mm}`);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={boxRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg bg-white border text-xs font-extrabold text-[#260000] shadow-2xs transition cursor-pointer outline-none ${
+          open ? 'border-[#8C0000] ring-2 ring-[#FFE100]/60' : 'border-[#260000]/15 hover:border-[#8C0000]'
+        }`}
+      >
+        <span>{formatMonthIndo(value)}</span>
+        <Calendar size={14} className="text-[#8C0000]" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-64 bg-white rounded-xl border border-[#260000]/15 shadow-lg p-3 z-40">
+          {/* Header Navigasi Tahun */}
+          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#F4F5F7] mb-2.5">
+            <button
+              type="button"
+              onClick={() => setViewYear((y) => String(Math.max(2024, Number(y) - 1)))}
+              disabled={Number(viewYear) <= 2024}
+              className="p-1 rounded-md text-[#260000] hover:bg-white disabled:opacity-35 cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-xs font-extrabold text-[#260000] tabular-nums">
+              {viewYear}
+            </span>
+            <button
+              type="button"
+              onClick={() => setViewYear((y) => String(Math.min(2026, Number(y) + 1)))}
+              disabled={Number(viewYear) >= 2026}
+              className="p-1 rounded-md text-[#260000] hover:bg-white disabled:opacity-35 cursor-pointer"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {/* Grid 12 Bulan */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {MONTHS_ID.map((mName, idx) => {
+              const mm = String(idx + 1).padStart(2, '0');
+              const isSelected = viewYear === selYear && mm === selMonth;
+              const isCurrentDec2026 = viewYear === '2026' && mm === '12';
+
+              return (
+                <button
+                  key={mName}
+                  type="button"
+                  onClick={() => handleSelectMonth(idx)}
+                  className={`py-2 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#8C0000] text-[#FFE100] shadow-2xs'
+                      : isCurrentDec2026
+                      ? 'border border-[#260000]/30 text-[#260000] hover:bg-[#F4F5F7]'
+                      : 'text-[#260000] hover:bg-[#F4F5F7]'
+                  }`}
+                >
+                  {mName}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Footer Cepat */}
+          <div className="flex items-center justify-between pt-2.5 mt-2.5 border-t border-[#260000]/10 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-01');
+                setOpen(false);
+              }}
+              className="text-[#260000]/65 hover:text-[#8C0000] cursor-pointer"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-12');
+                setOpen(false);
+              }}
+              className="text-[#8C0000] hover:underline cursor-pointer"
+            >
+              Bulan ini (Des 2026)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* 3. Custom Dropdown Tanggal (selaras tema Mandalika Motor) */
+function DatePickerDropdown({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const parsed = useMemo(() => {
+    const [y, m, d] = (value || '2026-11-01').split('-').map(Number);
+    return { year: y || 2026, month: (m || 11) - 1, day: d || 1 };
+  }, [value]);
+
+  const [viewYear, setViewYear] = useState(parsed.year);
+  const [viewMonth, setViewMonth] = useState(parsed.month);
+  const boxRef = useRef(null);
+
+  useOutsideClose(boxRef, () => setOpen(false));
+
+  useEffect(() => {
+    setViewYear(parsed.year);
+    setViewMonth(parsed.month);
+  }, [parsed.year, parsed.month]);
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
+
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handlePickDay = (dayNum) => {
+    const mm = String(viewMonth + 1).padStart(2, '0');
+    const dd = String(dayNum).padStart(2, '0');
+    onChange(`${viewYear}-${mm}-${dd}`);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={boxRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg bg-white border text-xs font-extrabold text-[#260000] shadow-2xs transition cursor-pointer outline-none ${
+          open ? 'border-[#8C0000] ring-2 ring-[#FFE100]/60' : 'border-[#260000]/15 hover:border-[#8C0000]'
+        }`}
+      >
+        <span>{formatDateIndo(value)}</span>
+        <Calendar size={14} className="text-[#8C0000]" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-68 bg-white rounded-xl border border-[#260000]/15 shadow-lg p-3 z-40">
+          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#F4F5F7] mb-2">
+            <button
+              type="button"
+              onClick={handlePrevMonth}
+              className="p-1 rounded-md text-[#260000] hover:bg-white cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-xs font-extrabold text-[#260000]">
+              {MONTHS_FULL_ID[viewMonth]} {viewYear}
+            </span>
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              className="p-1 rounded-md text-[#260000] hover:bg-white cursor-pointer"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#260000]/55 mb-1">
+            {DAYS_SHORT_ID.map((d) => (
+              <span key={d}>{d}</span>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {Array.from({ length: firstWeekday }).map((_, idx) => (
+              <span key={`empty-${idx}`} />
+            ))}
+            {Array.from({ length: daysInMonth }).map((_, idx) => {
+              const dayNum = idx + 1;
+              const isSelected =
+                parsed.year === viewYear &&
+                parsed.month === viewMonth &&
+                parsed.day === dayNum;
+
+              return (
+                <button
+                  key={dayNum}
+                  type="button"
+                  onClick={() => handlePickDay(dayNum)}
+                  className={`py-1.5 rounded-lg text-xs font-extrabold tabular-nums transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#8C0000] text-[#FFE100]'
+                      : 'text-[#260000] hover:bg-[#F4F5F7]'
+                  }`}
+                >
+                  {dayNum}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between pt-2 mt-2 border-t border-[#260000]/10 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-11-01');
+                setOpen(false);
+              }}
+              className="text-[#260000]/65 hover:text-[#8C0000] cursor-pointer"
+            >
+              Awal Bulan
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-12-15');
+                setOpen(false);
+              }}
+              className="text-[#8C0000] hover:underline cursor-pointer"
+            >
+              Hari ini
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function JutaTooltip({ active, payload, label, suffix = ' jt' }) {
+  if (!active || !payload || !payload.length) return null;
+  const val = Number(payload[0].value) || 0;
+
+  return (
+    <div className="px-3 py-1.5 rounded-lg bg-[#260000] text-[#FFE100] font-extrabold text-xs shadow-lg border border-[#8C0000]/50 whitespace-nowrap tabular-nums">
+      {label ? `${label}: ` : ''}
+      {val}
+      {suffix}
     </div>
   );
 }
 
 export default function DashboardOwner() {
-  const user = JSON.parse(localStorage.getItem('user')) || { role: 'kasir' };
-  const isOwner = user.role === 'owner';
+  const currentUser = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user')) || { role: 'owner' };
+    } catch {
+      return { role: 'owner' };
+    }
+  })();
+
+  const [period, setPeriod] = useState('Bulan'); // 'Hari' | 'Minggu' | 'Bulan' | 'Tahun' | 'Rentang'
+  const [selectedYear, setSelectedYear] = useState('2026');
+
+  const [rangeScope, setRangeScope] = useState('Bulan'); // 'Tanggal' | 'Bulan' | 'Tahun'
+  const [rangeDateFrom, setRangeDateFrom] = useState('2026-11-01');
+  const [rangeDateTo, setRangeDateTo] = useState('2026-11-30');
+  const [rangeMonthFrom, setRangeMonthFrom] = useState('2026-01');
+  const [rangeMonthTo, setRangeMonthTo] = useState('2026-12');
+  const [rangeYearFrom, setRangeYearFrom] = useState('2024');
+  const [rangeYearTo, setRangeYearTo] = useState('2026');
 
   const [activeCard, setActiveCard] = useState('pendapatan');
-  const [trxStatusFilter, setTrxStatusFilter] = useState('Semua');
+  const [methodFilter, setMethodFilter] = useState('Semua');
   const [lowStockItems, setLowStockItems] = useState([]);
 
   const loadLowStock = () => {
-    const all = getSpareparts();
+    const all = getSpareparts() || [];
     setLowStockItems(all.filter((item) => item.stok < item.minStok));
   };
 
@@ -167,134 +822,423 @@ export default function DashboardOwner() {
     return () => window.removeEventListener('spareparts-updated', loadLowStock);
   }, []);
 
+  if (currentUser.role !== 'owner') {
+    return <DashboardKasir />;
+  }
+
+  const currentPeriod = useMemo(() => {
+    if (period === 'Hari' || period === 'Minggu' || period === 'Bulan') {
+      return PERIOD_DATA[period];
+    }
+
+    if (period === 'Tahun') {
+      return YEARLY_PRESETS[selectedYear] || YEARLY_PRESETS['2026'];
+    }
+
+    // period === 'Rentang'
+    if (rangeScope === 'Tanggal') {
+      const start = new Date(`${rangeDateFrom}T00:00:00`);
+      const end = new Date(`${rangeDateTo}T00:00:00`);
+      const days =
+        !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())
+          ? Math.max(1, Math.round(Math.abs(end - start) / 86400000) + 1)
+          : 15;
+      const factor = Math.min(31, days) / 30;
+      const base = PERIOD_DATA.Bulan;
+      const rev = Math.round(base.totalPendapatan * factor);
+      const notaTotal = Math.max(1, Math.round(402 * factor));
+      const trend = base.trenPendapatan.map((pt) => ({
+        label: pt.label,
+        nilai: Number((pt.nilai * Math.max(0.4, Math.min(1.25, factor * 1.1))).toFixed(2)),
+      }));
+      const peakPt = trend.reduce(
+        (best, cur) => (cur.nilai > best.nilai ? cur : best),
+        trend[0] || { label: '1', nilai: 2.0 }
+      );
+
+      return {
+        periodeLabel: `Rentang Tanggal: ${formatDateIndo(rangeDateFrom)} s/d ${formatDateIndo(rangeDateTo)} (${days} hari)`,
+        totalPendapatan: rev,
+        totalPendapatanShort: formatJutaLabel(rev),
+        deltaPendapatan: '+7,5%',
+        jumlahTransaksi: `${notaTotal} Nota`,
+        deltaTransaksi: `${days} hari`,
+        rataNilaiNota: formatRupiah(Math.round(rev / Math.max(1, notaTotal))),
+        deltaRata: '+1,2%',
+        trenPendapatan: trend,
+        peakLabel: `Puncak ${peakPt.label} · Rp ${String(peakPt.nilai).replace('.', ',')} jt`,
+        peakPoint: peakPt,
+        metodeDonut: base.metodeDonut.map((m) => ({
+          ...m,
+          nominal: Math.round(rev * (m.persen / 100)),
+        })),
+        topSpareparts: base.topSpareparts.map((sp) => ({
+          ...sp,
+          terjual: Math.max(1, Math.round(sp.terjual * factor)),
+        })),
+        kategoriPendapatan: base.kategoriPendapatan.map((k) => ({
+          ...k,
+          nilai: Number((k.nilai * factor).toFixed(2)),
+        })),
+        jamRamai: base.jamRamai.map((j) => ({
+          ...j,
+          jumlah: Math.max(1, Math.round(j.jumlah * factor)),
+        })),
+        peakJamLabel: `Puncak 11.00 · ${Math.max(1, Math.round(76 * factor))} nota`,
+      };
+    }
+
+    if (rangeScope === 'Bulan') {
+      const [sy, sm] = (rangeMonthFrom || '2026-01').split('-').map(Number);
+      const [ey, em] = (rangeMonthTo || '2026-12').split('-').map(Number);
+      const monthsCount = Math.max(1, Math.abs((ey - sy) * 12 + (em - sm)) + 1);
+      const factor = monthsCount / 12;
+      const baseYr = YEARLY_PRESETS['2026'];
+      const rev = Math.round(baseYr.totalPendapatan * factor);
+      const notaTotal = Math.max(12, Math.round(4418 * factor));
+      const trend = baseYr.trenPendapatan.slice(0, Math.min(12, monthsCount));
+      const peakPt = trend.reduce(
+        (best, cur) => (cur.nilai > best.nilai ? cur : best),
+        trend[0] || { label: 'Jan', nilai: 68.5 }
+      );
+
+      return {
+        periodeLabel: `Rentang Bulan: ${formatMonthIndo(rangeMonthFrom)} s/d ${formatMonthIndo(rangeMonthTo)} (${monthsCount} bln)`,
+        totalPendapatan: rev,
+        totalPendapatanShort: formatJutaLabel(rev),
+        deltaPendapatan: '+15,1%',
+        jumlahTransaksi: `${notaTotal} Nota`,
+        deltaTransaksi: `${monthsCount} bulan`,
+        rataNilaiNota: formatRupiah(Math.round(rev / Math.max(1, notaTotal))),
+        deltaRata: '+2,8%',
+        trenPendapatan: trend,
+        peakLabel: `Puncak ${peakPt.label} · Rp ${String(peakPt.nilai).replace('.', ',')} jt`,
+        peakPoint: peakPt,
+        metodeDonut: baseYr.metodeDonut.map((m) => ({
+          ...m,
+          nominal: Math.round(rev * (m.persen / 100)),
+        })),
+        topSpareparts: baseYr.topSpareparts.map((sp) => ({
+          ...sp,
+          terjual: Math.max(10, Math.round(sp.terjual * factor)),
+        })),
+        kategoriPendapatan: baseYr.kategoriPendapatan.map((k) => ({
+          ...k,
+          nilai: Number((k.nilai * factor).toFixed(1)),
+        })),
+        jamRamai: baseYr.jamRamai.map((j) => ({
+          ...j,
+          jumlah: Math.max(10, Math.round(j.jumlah * factor)),
+        })),
+        peakJamLabel: `Puncak 11.00 · ${Math.max(10, Math.round(830 * factor))} nota`,
+      };
+    }
+
+    // rangeScope === 'Tahun'
+    const y1 = Number(rangeYearFrom) || 2024;
+    const y2 = Number(rangeYearTo) || 2026;
+    const minYr = Math.min(y1, y2);
+    const maxYr = Math.max(y1, y2);
+    const listYears = [];
+    for (let y = minYr; y <= maxYr; y += 1) {
+      listYears.push(String(y));
+    }
+
+    const rev = listYears.reduce(
+      (sum, yr) => sum + (YEARLY_PRESETS[yr]?.totalPendapatan || 0),
+      0
+    );
+    const notaTotal = listYears.reduce((sum, yr) => {
+      const rawNum = Number(
+        String(YEARLY_PRESETS[yr]?.jumlahTransaksi || '0').replace(/[^0-9]/g, '')
+      );
+      return sum + rawNum;
+    }, 0);
+
+    const trend = listYears.map((yr) => ({
+      label: yr,
+      nilai: Number(((YEARLY_PRESETS[yr]?.totalPendapatan || 0) / 1000000).toFixed(1)),
+    }));
+    const peakPt = trend.reduce(
+      (best, cur) => (cur.nilai > best.nilai ? cur : best),
+      trend[0] || { label: String(maxYr), nilai: 964.2 }
+    );
+
+    const topParts = YEARLY_PRESETS['2026'].topSpareparts.map((sp) => ({
+      ...sp,
+      terjual: sp.terjual * listYears.length,
+    }));
+
+    const kategori = YEARLY_PRESETS['2026'].kategoriPendapatan.map((k) => ({
+      ...k,
+      nilai: Number((k.nilai * listYears.length).toFixed(1)),
+    }));
+
+    const jam = YEARLY_PRESETS['2026'].jamRamai.map((j) => ({
+      ...j,
+      jumlah: j.jumlah * listYears.length,
+    }));
+
+    return {
+      periodeLabel: `Rentang Tahun: ${minYr} s/d ${maxYr} (${listYears.length} tahun)`,
+      totalPendapatan: rev,
+      totalPendapatanShort: formatJutaLabel(rev),
+      deltaPendapatan: '+17,4%',
+      jumlahTransaksi: `${notaTotal.toLocaleString('id-ID')} Nota`,
+      deltaTransaksi: `${listYears.length} tahun`,
+      rataNilaiNota: formatRupiah(Math.round(rev / Math.max(1, notaTotal))),
+      deltaRata: '+3,1%',
+      trenPendapatan: trend,
+      peakLabel: `Puncak ${peakPt.label} · Rp ${String(peakPt.nilai).replace('.', ',')} jt`,
+      peakPoint: peakPt,
+      metodeDonut: [
+        { nama: 'Tunai', persen: 37, nominal: Math.round(rev * 0.37), fill: '#8C0000' },
+        { nama: 'QRIS', persen: 35, nominal: Math.round(rev * 0.35), fill: '#FFE100' },
+        { nama: 'Transfer', persen: 28, nominal: Math.round(rev * 0.28), fill: '#260000' },
+      ],
+      topSpareparts: topParts,
+      kategoriPendapatan: kategori,
+      jamRamai: jam,
+      peakJamLabel: `Puncak 11.00 · ${(830 * listYears.length).toLocaleString('id-ID')} nota`,
+    };
+  }, [
+    period,
+    selectedYear,
+    rangeScope,
+    rangeDateFrom,
+    rangeDateTo,
+    rangeMonthFrom,
+    rangeMonthTo,
+    rangeYearFrom,
+    rangeYearTo,
+  ]);
+
   const hasLowStock = lowStockItems.length > 0;
-  const totalNominalMetode = PAYMENT_SUMMARY.reduce((s, m) => s + m.nominal, 0);
+  const lowStockCount = hasLowStock ? lowStockItems.length : 8;
+  const totalNominalMetode = currentPeriod.metodeDonut.reduce(
+    (s, m) => s + m.nominal,
+    0
+  );
+  const maxSparepartSold = Math.max(
+    1,
+    ...currentPeriod.topSpareparts.map((s) => s.terjual)
+  );
+  const numericTrxCount =
+    Number(String(currentPeriod.jumlahTransaksi || '0').replace(/[^0-9]/g, '')) || 0;
+
+  const displayLowStockRows = hasLowStock
+    ? lowStockItems.map((item) => ({
+        nama: item.nama,
+        kategori: item.kategori || 'Suku Cadang',
+        stok: item.stok,
+        minStok: item.minStok,
+      }))
+    : [
+        { nama: 'Oli mesin 0.8 L', kategori: 'Oli & Cairan', stok: 3, minStok: 8 },
+        { nama: 'Kampas rem depan', kategori: 'Rem', stok: 2, minStok: 6 },
+        { nama: 'Busi iridium', kategori: 'Kelistrikan', stok: 4, minStok: 6 },
+        { nama: 'Filter udara', kategori: 'Mesin', stok: 1, minStok: 5 },
+        { nama: 'Rantai & gir set', kategori: 'Ban & Roda', stok: 2, minStok: 4 },
+      ];
 
   const kpiCards = [
     {
       id: 'pendapatan',
-      title: 'Pendapatan Hari Ini',
-      value: formatRupiah(4875000),
-      subtitle: '+12% dari kemarin',
-      subtitleColorActive: 'text-green-300',
-      subtitleColorInactive: 'text-green-600',
-      icon: Wallet,
+      title:
+        period === 'Hari'
+          ? 'Pendapatan Hari Ini'
+          : period === 'Tahun'
+          ? `Pendapatan Tahun ${selectedYear}`
+          : 'Total Pendapatan',
+      value:
+        period === 'Hari'
+          ? formatRupiah(currentPeriod.totalPendapatan)
+          : currentPeriod.totalPendapatanShort,
+      subtitle: currentPeriod.deltaPendapatan,
       isAlert: false,
     },
     {
       id: 'transaksi',
       title: 'Total Transaksi',
-      value: '23',
-      subtitle: '5 menunggu pembayaran',
-      subtitleColorActive: 'text-gray-200',
-      subtitleColorInactive: 'text-gray-400',
-      icon: Receipt,
-      isAlert: false,
-    },
-    {
-      id: 'servis',
-      title: 'Servis Berjalan',
-      value: '6',
-      subtitle: '2 selesai · 4 dikerjakan',
-      subtitleColorActive: 'text-gray-200',
-      subtitleColorInactive: 'text-gray-400',
-      icon: Wrench,
+      value: currentPeriod.jumlahTransaksi,
+      subtitle: `${currentPeriod.deltaTransaksi} · Rata-rata ${currentPeriod.rataNilaiNota}`,
       isAlert: false,
     },
     {
       id: 'stok',
       title: 'Stok Menipis',
-      value: `${lowStockItems.length} item`,
-      subtitle: hasLowStock ? 'Perlu segera restok!' : 'Semua stok aman',
-      subtitleColorActive: 'text-[#FFE100]',
-      subtitleColorInactive: hasLowStock ? 'text-red-600' : 'text-green-600',
-      icon: Box,
-      isAlert: hasLowStock,
+      value: `${lowStockCount} item`,
+      subtitle: 'Perlu segera restok!',
+      isAlert: true,
     },
   ];
 
-  const displayedTransactions = RECENT_TRANSACTIONS.filter((t) =>
-    trxStatusFilter === 'Semua' ? true : t.status === trxStatusFilter
-  );
+  const displayedTransactions = RECENT_TRANSACTIONS.filter((t) => {
+    if (methodFilter === 'Semua') return true;
+    if (methodFilter === 'VA') return t.metode === 'Transfer';
+    return t.metode === methodFilter;
+  });
+
+  const handleSelectCard = (cardId) => {
+    setActiveCard(cardId);
+    if (cardId === 'transaksi') {
+      setMethodFilter('Semua');
+      document
+        .getElementById('section-transaksi-terbaru')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (cardId === 'stok') {
+      document
+        .getElementById('section-stok-menipis')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-extrabold text-[#260000]">Main Dashboard</h2>
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-          Klik salah satu kartu ringkasan di bawah untuk melihat rincian detailnya
-        </p>
+    <div className="space-y-5">
+      {/* HEADER HALAMAN + FILTER PERIODE */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-[#260000]">Main Dashboard</h2>
+          <p className="text-xs text-[#260000]/65 mt-0.5">
+            {currentPeriod.periodeLabel} · Klik kartu di bawah untuk memfokuskan bagian terkait
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          <div className="inline-flex items-center p-1 rounded-lg bg-white border border-[#260000]/15 shadow-2xs">
+            {['Hari', 'Minggu', 'Bulan', 'Tahun', 'Rentang'].map((p) => {
+              const active = period === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPeriod(p)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer outline-none ${
+                    active
+                      ? 'bg-[#260000] text-[#FFE100]'
+                      : 'text-[#260000] hover:bg-[#F4F5F7]'
+                  }`}
+                >
+                  {p}
+                </button>
+              );
+            })}
+          </div>
+
+          {period === 'Tahun' && (
+            <YearDropdown
+              value={selectedYear}
+              onChange={setSelectedYear}
+              prefix="Tahun"
+            />
+          )}
+        </div>
       </div>
 
-      {/* BARIS 1: 4 KARTU KPI INTERAKTIF DENGAN HIGHLIGHT KEDAP-KEDIP PADA STOK MENIPIS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* KONTROL RENTANG: CUSTOM DROPDOWN SELARAS TEMA */}
+      {period === 'Rentang' && (
+        <div className="bg-white p-4 rounded-xl border border-[#260000]/15 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#260000] mr-1">
+              <CalendarRange size={14} className="text-[#8C0000]" />
+              <span>Rentang berdasarkan:</span>
+            </span>
+            {['Tanggal', 'Bulan', 'Tahun'].map((sc) => (
+              <button
+                key={sc}
+                type="button"
+                onClick={() => setRangeScope(sc)}
+                className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer outline-none ${
+                  rangeScope === sc
+                    ? 'bg-[#8C0000] text-[#FFE100]'
+                    : 'bg-[#F4F5F7] text-[#260000] hover:bg-[#FFE100]/30'
+                }`}
+              >
+                {sc}
+              </button>
+            ))}
+          </div>
+
+          {rangeScope === 'Tanggal' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#260000]/65">Dari</span>
+              <DatePickerDropdown value={rangeDateFrom} onChange={setRangeDateFrom} />
+              <span className="font-semibold text-[#260000]/65">Sampai</span>
+              <DatePickerDropdown value={rangeDateTo} onChange={setRangeDateTo} />
+            </div>
+          )}
+
+          {rangeScope === 'Bulan' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#260000]/65">Dari Bulan</span>
+              <MonthPickerDropdown value={rangeMonthFrom} onChange={setRangeMonthFrom} />
+              <span className="font-semibold text-[#260000]/65">Sampai Bulan</span>
+              <MonthPickerDropdown value={rangeMonthTo} onChange={setRangeMonthTo} />
+            </div>
+          )}
+
+          {rangeScope === 'Tahun' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#260000]/65">Dari Tahun</span>
+              <YearDropdown value={rangeYearFrom} onChange={setRangeYearFrom} />
+              <span className="font-semibold text-[#260000]/65">Sampai Tahun</span>
+              <YearDropdown value={rangeYearTo} onChange={setRangeYearTo} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* BARIS 1: 3 KARTU KPI INTERAKTIF */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {kpiCards.map((card) => {
-          const Icon = card.icon;
           const isSelected = activeCard === card.id;
 
           return (
             <button
               key={card.id}
               type="button"
-              onClick={() => {
-                setActiveCard(card.id);
-                if (card.id === 'transaksi') setTrxStatusFilter('Semua');
-              }}
-              className={`relative text-left p-5 rounded-3xl transition-all duration-200 cursor-pointer border ${
+              onClick={() => handleSelectCard(card.id)}
+              className={`relative text-left p-5 rounded-xl transition-all duration-150 cursor-pointer border outline-none ${
                 isSelected
-                  ? 'bg-[#8C0000] text-white border-[#8C0000] shadow-md -translate-y-0.5'
+                  ? 'bg-[#8C0000] text-white border-[#8C0000] shadow-xs'
                   : card.isAlert
-                  ? 'bg-red-50/90 text-[#260000] border-red-400 ring-2 ring-red-400/50 shadow-md hover:bg-red-100/70'
-                  : 'bg-white text-[#260000] border-gray-100 shadow-sm hover:border-[#8C0000]/40 hover:shadow'
+                  ? 'bg-[#FFE100]/20 text-[#260000] border-[#8C0000]/45 hover:border-[#8C0000]'
+                  : 'bg-white text-[#260000] border-[#260000]/12 shadow-2xs hover:border-[#8C0000]/45'
               }`}
             >
-              {/* Indikator Ping Berkedip jika Stok Menipis > 0 */}
               {card.isAlert && (
-                <span className="absolute top-4 right-4 flex h-3.5 w-3.5">
+                <span className="absolute top-4 right-4 flex h-3 w-3">
                   <span
                     className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-80 ${
-                      isSelected ? 'bg-[#FFE100]' : 'bg-red-600'
+                      isSelected ? 'bg-[#FFE100]' : 'bg-[#8C0000]'
                     }`}
                   />
                   <span
-                    className={`relative inline-flex rounded-full h-3.5 w-3.5 ${
-                      isSelected ? 'bg-[#FFE100]' : 'bg-red-600'
+                    className={`relative inline-flex rounded-full h-3 w-3 ${
+                      isSelected ? 'bg-[#FFE100]' : 'bg-[#8C0000]'
                     }`}
                   />
                 </span>
               )}
 
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-                    isSelected
-                      ? 'bg-[#FFE100] text-[#8C0000]'
-                      : card.isAlert
-                      ? 'bg-red-600 text-white animate-pulse'
-                      : 'bg-[#FFE100] text-[#260000]'
-                  }`}
-                >
-                  <Icon size={16} />
-                </div>
-                <span
-                  className={`text-xs font-bold ${
-                    isSelected
-                      ? 'text-gray-200'
-                      : card.isAlert
-                      ? 'text-red-800'
-                      : 'text-gray-500'
-                  }`}
-                >
-                  {card.title}
-                </span>
-              </div>
+              <p
+                className={`text-xs font-bold ${
+                  isSelected
+                    ? 'text-white/85'
+                    : card.isAlert
+                    ? 'text-[#8C0000]'
+                    : 'text-[#260000]/65'
+                }`}
+              >
+                {card.title}
+              </p>
 
               <p
-                className={`text-2xl font-black mt-3 ${
+                className={`text-2xl font-extrabold mt-2 tabular-nums ${
                   isSelected
                     ? 'text-[#FFE100]'
                     : card.isAlert
-                    ? 'text-red-700'
+                    ? 'text-[#8C0000]'
                     : 'text-[#260000]'
                 }`}
               >
@@ -302,9 +1246,15 @@ export default function DashboardOwner() {
               </p>
 
               <p
-                className={`text-[11px] mt-1 font-extrabold ${
+                className={`text-[11px] mt-1 font-bold ${
                   card.isAlert ? 'animate-pulse' : ''
-                } ${isSelected ? card.subtitleColorActive : card.subtitleColorInactive}`}
+                } ${
+                  isSelected
+                    ? 'text-[#FFE100]'
+                    : card.isAlert
+                    ? 'text-[#8C0000]'
+                    : 'text-[#260000]/65'
+                }`}
               >
                 {card.subtitle}
               </p>
@@ -313,336 +1263,421 @@ export default function DashboardOwner() {
         })}
       </div>
 
-      {/* KONTEN KHUSUS TAB: PENDAPATAN HARI INI */}
-      {activeCard === 'pendapatan' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100">
-            <div className="flex items-center justify-between mb-1">
-              <h3 className="font-extrabold text-[#260000] text-base">Pendapatan per Jam</h3>
-              <span className="px-3 py-1 rounded-full bg-[#F5F1F1] text-[#8C0000] text-xs font-bold">
-                Hari ini
-              </span>
+      {/* BARIS 2: TREN PENDAPATAN & METODE PEMBAYARAN */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div
+          className={`lg:col-span-8 bg-white rounded-xl border shadow-2xs overflow-hidden transition ${
+            activeCard === 'pendapatan'
+              ? 'border-[#8C0000]/40'
+              : 'border-[#260000]/12'
+          }`}
+        >
+          <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-[#260000] text-sm">Tren Pendapatan</h3>
+              <p className="text-[11px] text-[#260000]/60">dalam juta rupiah</p>
             </div>
-            <p className="text-xs text-gray-400 mb-4">Dalam rupiah</p>
-
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={HOURLY_DATA}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-                  <XAxis dataKey="jam" tick={{ fontSize: 12 }} />
-                  <YAxis
-                    tick={{ fontSize: 11 }}
-                    tickFormatter={(v) => `${(v / 1000000).toFixed(1)}jt`}
-                  />
-                  <Tooltip
-                    content={<ExactOmzetTooltip />}
-                    cursor={{ fill: '#8C0000', fillOpacity: 0.08, radius: 10 }}
-                  />
-                  <Bar dataKey="omzet" radius={[8, 8, 0, 0]}>
-                    {HOURLY_DATA.map((_, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={idx === HOURLY_DATA.length - 1 ? '#FFE100' : '#8C0000'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <span className="px-3 py-1 rounded-full bg-[#260000] text-[#FFE100] text-[11px] font-extrabold tabular-nums">
+              {currentPeriod.peakLabel}
+            </span>
           </div>
 
-          <div className="lg:col-span-5 bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 flex flex-col justify-between">
-            <div>
-              <h3 className="font-extrabold text-[#260000] text-base">Metode Pembayaran</h3>
-              <p className="text-xs text-gray-400 mt-0.5">
-                Rincian nominal & jumlah dari 23 transaksi
-              </p>
-
-              <div className="mt-5 space-y-4">
-                {PAYMENT_SUMMARY.map((item) => {
-                  const widthPct = Math.round((item.nominal / totalNominalMetode) * 100);
-                  return (
-                    <div key={item.metode} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs sm:text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className={`w-2.5 h-2.5 rounded-full ${item.color}`} />
-                          <span className="font-bold text-[#260000]">{item.metode}</span>
-                          <span className="text-xs text-gray-400">({item.jumlahTrx} trx)</span>
-                        </div>
-                        <span className="font-extrabold text-[#8C0000]">
-                          {formatRupiah(item.nominal)}
-                        </span>
-                      </div>
-                      <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div
-                          style={{ width: `${widthPct}%` }}
-                          className={`h-full rounded-full ${item.color}`}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="mt-6 pt-3 border-t border-gray-100 flex items-center justify-between text-xs sm:text-sm">
-              <span className="text-gray-500 font-semibold">Total Masuk Terverifikasi</span>
-              <span className="font-black text-[#260000]">
-                {formatRupiah(totalNominalMetode)}
-              </span>
-            </div>
+          <div className="p-5 h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={currentPeriod.trenPendapatan}
+                margin={{ top: 14, right: 12, left: -12, bottom: 0 }}
+              >
+                <defs>
+                  <linearGradient id="mandalikaTrendFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#8C0000" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="#8C0000" stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip content={<JutaTooltip suffix=" jt" />} />
+                <Area
+                  type="monotone"
+                  dataKey="nilai"
+                  stroke="#8C0000"
+                  strokeWidth={2.5}
+                  fill="url(#mandalikaTrendFill)"
+                />
+                <ReferenceDot
+                  x={currentPeriod.peakPoint.label}
+                  y={currentPeriod.peakPoint.nilai}
+                  r={5}
+                  fill="#FFE100"
+                  stroke="#260000"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
           </div>
         </div>
-      )}
 
-      {/* KONTEN KHUSUS TAB: TOTAL TRANSAKSI */}
-      {activeCard === 'transaksi' && (
-        <div className="space-y-6">
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-extrabold text-[#260000] text-base">
-                  Rincian Status Transaksi Hari Ini (23 Nota)
-                </h3>
-                <p className="text-xs text-gray-400">
-                  Filter daftar transaksi di bawah berdasarkan status pembayaran
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {['Semua', 'Lunas', 'Menunggu'].map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setTrxStatusFilter(st)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-                      trxStatusFilter === st
-                        ? 'bg-[#260000] text-[#FFE100]'
-                        : 'bg-[#F5F1F1] text-[#260000] hover:bg-gray-200'
-                    }`}
+        <div
+          className={`lg:col-span-4 bg-white rounded-xl border shadow-2xs flex flex-col justify-between overflow-hidden transition ${
+            activeCard === 'transaksi'
+              ? 'border-[#8C0000]/50 ring-2 ring-[#FFE100]/60'
+              : 'border-[#260000]/12'
+          }`}
+        >
+          <div className="px-5 py-3.5 border-b border-[#260000]/10">
+            <h3 className="font-bold text-[#260000] text-sm">Metode Pembayaran</h3>
+            <p className="text-[11px] text-[#260000]/60">proporsi nilai transaksi</p>
+          </div>
+
+          <div className="p-5 flex items-center justify-between gap-3 flex-1">
+            <div className="relative w-36 h-36 shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={currentPeriod.metodeDonut}
+                    dataKey="persen"
+                    nameKey="nama"
+                    innerRadius={42}
+                    outerRadius={62}
+                    stroke="none"
+                    paddingAngle={1}
                   >
-                    {st}
-                  </button>
-                ))}
+                    {currentPeriod.metodeDonut.map((entry) => (
+                      <Cell key={entry.nama} fill={entry.fill} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-lg font-extrabold text-[#260000] leading-none tabular-nums">
+                  {numericTrxCount.toLocaleString('id-ID')}
+                </span>
+                <span className="text-[10px] text-[#260000]/60 mt-1">transaksi</span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-4 rounded-2xl bg-green-50 border border-green-100">
-                <p className="text-xs font-bold text-green-800">Transaksi Lunas</p>
-                <p className="text-xl font-black text-green-700 mt-1">17 Nota</p>
-                <p className="text-[11px] text-green-700 mt-0.5">{formatRupiah(4505000)}</p>
-              </div>
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-100">
-                <p className="text-xs font-bold text-amber-800">Menunggu Pembayaran</p>
-                <p className="text-xl font-black text-amber-700 mt-1">5 Nota</p>
-                <p className="text-[11px] text-amber-700 mt-0.5">{formatRupiah(370000)}</p>
-              </div>
-              <div className="p-4 rounded-2xl bg-red-50 border border-red-100">
-                <p className="text-xs font-bold text-red-800">Dibatalkan</p>
-                <p className="text-xl font-black text-red-700 mt-1">1 Nota</p>
-                <p className="text-[11px] text-red-700 mt-0.5">{formatRupiah(120000)}</p>
-              </div>
+            <div className="flex-1 space-y-2.5 text-xs">
+              {currentPeriod.metodeDonut.map((m) => (
+                <div key={m.nama} className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      style={{ backgroundColor: m.fill }}
+                      className="w-2.5 h-2.5 rounded-xs shrink-0 border border-[#260000]/15"
+                    />
+                    <span className="font-semibold text-[#260000] truncate">{m.nama}</span>
+                  </div>
+                  <span className="font-extrabold text-[#260000] tabular-nums">{m.persen}%</span>
+                </div>
+              ))}
             </div>
           </div>
 
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-extrabold text-[#260000] text-base">
-                Transaksi Terbaru {trxStatusFilter !== 'Semua' ? `(${trxStatusFilter})` : ''}
-              </h3>
-              <Link
-                to="/riwayat"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#8C0000] hover:underline"
+          <div className="px-5 py-2.5 bg-[#F4F5F7] border-t border-[#260000]/10 flex items-center justify-between text-[11px]">
+            <span className="text-[#260000]/65 font-semibold">Total Nominal</span>
+            <span className="font-extrabold text-[#8C0000] tabular-nums">
+              {formatRupiah(totalNominalMetode)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* BARIS 3: SUKU CADANG TERLARIS & PENDAPATAN PER KATEGORI */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-6 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#260000]/10">
+            <h3 className="font-bold text-[#260000] text-sm">Suku Cadang Terlaris</h3>
+            <p className="text-[11px] text-[#260000]/60">jumlah unit terjual</p>
+          </div>
+
+          <div className="p-5 space-y-4">
+            {currentPeriod.topSpareparts.map((sp, idx) => {
+              const pct = Math.max(12, Math.round((sp.terjual / maxSparepartSold) * 100));
+              const barColor =
+                idx === 0
+                  ? 'bg-[#8C0000]'
+                  : idx < 3
+                  ? 'bg-[#8C0000]/80'
+                  : 'bg-[#4A0000]/55';
+
+              return (
+                <div key={sp.nama} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-semibold text-[#260000] truncate">{sp.nama}</span>
+                    <span className="font-extrabold text-[#260000] tabular-nums shrink-0">
+                      {sp.terjual}
+                    </span>
+                  </div>
+                  <div className="w-full h-3.5 bg-[#F4F5F7] rounded-full overflow-hidden">
+                    <div
+                      style={{ width: `${pct}%` }}
+                      className={`h-full rounded-full ${barColor} transition-all duration-300`}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="lg:col-span-6 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#260000]/10">
+            <h3 className="font-bold text-[#260000] text-sm">Pendapatan per Kategori</h3>
+            <p className="text-[11px] text-[#260000]/60">dalam juta rupiah</p>
+          </div>
+
+          <div className="p-5 h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={currentPeriod.kategoriPendapatan}
+                margin={{ top: 18, right: 8, left: -16, bottom: 0 }}
               >
-                Lihat semua <ArrowRight size={14} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                <XAxis
+                  dataKey="kategori"
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  content={<JutaTooltip suffix=" jt" />}
+                  cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
+                />
+                <Bar dataKey="nilai" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                  {currentPeriod.kategoriPendapatan.map((item) => (
+                    <Cell key={item.kategori} fill={item.fill} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* BARIS 4: JAM RAMAI & STOK MENIPIS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-8 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-[#260000] text-sm">Jam Ramai</h3>
+              <p className="text-[11px] text-[#260000]/60">jumlah transaksi per jam</p>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-[#260000] text-[#FFE100] text-[11px] font-extrabold tabular-nums">
+              {currentPeriod.peakJamLabel}
+            </span>
+          </div>
+
+          <div className="p-5 h-60 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={currentPeriod.jamRamai}
+                margin={{ top: 14, right: 8, left: -16, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                <XAxis
+                  dataKey="jam"
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  content={<JutaTooltip suffix=" nota" />}
+                  cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
+                />
+                <Bar dataKey="jumlah" radius={[6, 6, 0, 0]} maxBarSize={42}>
+                  {currentPeriod.jamRamai.map((row) => (
+                    <Cell
+                      key={row.jam}
+                      fill={row.isPeak ? '#FFE100' : '#8C0000'}
+                      stroke={row.isPeak ? '#8C0000' : 'none'}
+                      strokeWidth={row.isPeak ? 1.5 : 0}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div
+          id="section-stok-menipis"
+          className={`lg:col-span-4 bg-white rounded-xl border shadow-2xs overflow-hidden flex flex-col justify-between transition ${
+            activeCard === 'stok'
+              ? 'border-[#8C0000] ring-2 ring-[#FFE100]'
+              : 'border-[#260000]/12'
+          }`}
+        >
+          <div>
+            <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-[#260000] text-sm">Stok Menipis</h3>
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#8C0000] opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#8C0000]" />
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#260000]/60">di bawah batas minimum</p>
+              </div>
+              <Link
+                to="/stok"
+                className="text-[11px] font-bold text-[#8C0000] hover:underline inline-flex items-center gap-0.5"
+              >
+                <span>Restok</span>
+                <ArrowRight size={12} />
               </Link>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                <thead>
-                  <tr className="text-[11px] font-bold text-gray-400 uppercase border-b border-gray-100">
-                    <th className="py-2.5 pr-2">No. Nota</th>
-                    <th className="py-2.5 px-2">Pelanggan</th>
-                    <th className="py-2.5 px-2">Metode</th>
-                    <th className="py-2.5 px-2">Total</th>
-                    <th className="py-2.5 pl-2 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {displayedTransactions.map((trx) => (
-                    <tr key={trx.nota} className="hover:bg-gray-50">
-                      <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
-                        {trx.nota}
-                      </td>
-                      <td className="py-3 px-2 font-semibold text-[#260000]">{trx.pelanggan}</td>
-                      <td className="py-3 px-2 text-xs text-gray-500">{trx.metode}</td>
-                      <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap">
-                        {formatRupiah(trx.total)}
-                      </td>
-                      <td className="py-3 pl-2 text-right">
-                        <span
-                          className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${
-                            trx.status === 'Lunas'
-                              ? 'bg-green-100 text-green-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {trx.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* KONTEN KHUSUS TAB: SERVIS BERJALAN */}
-      {activeCard === 'servis' && (
-        <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 className="font-extrabold text-[#260000] text-base">
-                Daftar Antrean & Servis Berjalan (6 Unit)
-              </h3>
-              <p className="text-xs text-gray-400">
-                Pantauan status pengerjaan mekanik di bengkel hari ini
-              </p>
-            </div>
-            <Link
-              to="/kasir/transaksi"
-              className="px-4 py-2 rounded-full bg-[#FFE100] text-[#260000] text-xs font-extrabold hover:bg-[#f5d800] transition self-start sm:self-auto"
-            >
-              + Input Servis Baru
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {ACTIVE_SERVICES.map((srv) => (
-              <div
-                key={srv.id}
-                className="p-4 rounded-2xl bg-[#FBF8F8] border border-gray-100 flex flex-col justify-between gap-3"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-extrabold text-[#8C0000]">{srv.id}</span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        srv.estimasi === 'Selesai'
-                          ? 'bg-green-100 text-green-700'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {srv.estimasi === 'Selesai' ? (
-                        <CheckCircle2 size={12} />
-                      ) : (
-                        <Clock size={12} />
-                      )}
-                      {srv.estimasi}
-                    </span>
-                  </div>
-                  <p className="font-extrabold text-sm text-[#260000] mt-1.5">{srv.pelanggan}</p>
-                  <p className="text-xs text-gray-500">{srv.kendaraan}</p>
-                  <p className="text-xs font-semibold text-[#260000] mt-2">{srv.layanan}</p>
-                </div>
-
-                <div className="pt-2 border-t border-gray-200/70 flex items-center justify-between text-[11px]">
-                  <span className="text-gray-400">Mekanik bertugas</span>
-                  <span className="font-extrabold text-[#260000]">{srv.mekanik}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* KONTEN KHUSUS TAB: STOK MENIPIS */}
-      {activeCard === 'stok' && (
-        <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                  hasLowStock
-                    ? 'bg-red-600 text-white animate-pulse'
-                    : 'bg-[#FFE100] text-[#8C0000]'
-                }`}
-              >
-                <AlertTriangle size={18} />
-              </div>
-              <div>
-                <h3 className="font-extrabold text-[#260000] text-base">
-                  Stok Suku Cadang Menipis ({lowStockItems.length} Item)
-                </h3>
-                <p className="text-xs text-gray-400">
-                  Item yang jumlah stoknya berada di bawah batas minimum gudang
-                </p>
-              </div>
-            </div>
-            <Link
-              to="/stok"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#8C0000] text-white text-xs font-extrabold hover:bg-[#260000] transition self-start sm:self-auto"
-            >
-              <span>{isOwner ? 'Restok di Gudang' : 'Lihat Stok Gudang'}</span>
-              <ArrowRight size={14} />
-            </Link>
-          </div>
-
-          {!hasLowStock ? (
-            <div className="p-8 rounded-2xl bg-green-50/70 border border-green-100 text-green-800 text-xs sm:text-sm font-bold text-center">
-              Tidak ada stok suku cadang yang menipis saat ini. Semua stok dalam kondisi aman.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {lowStockItems.map((item) => {
-                const need = Math.max(1, item.minStok - item.stok);
-                const pct = Math.min(100, Math.round((item.stok / Math.max(1, item.minStok)) * 100));
-
+            <div className="p-5 space-y-3.5">
+              {displayLowStockRows.slice(0, 5).map((item) => {
+                const ratioPct = Math.min(
+                  100,
+                  Math.max(12, Math.round((item.stok / Math.max(1, item.minStok)) * 100))
+                );
                 return (
-                  <div
-                    key={item.id}
-                    className="p-4 rounded-2xl bg-red-50/60 border border-red-200 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5">
-                        <span className="mt-1.5 flex h-2.5 w-2.5 shrink-0">
-                          <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-red-500 opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
-                        </span>
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-gray-500">
-                            {item.kategori}
-                          </span>
-                          <p className="font-extrabold text-sm text-[#260000]">{item.nama}</p>
-                        </div>
-                      </div>
-                      <span className="px-3 py-1 rounded-full bg-[#FFE100] text-[#260000] font-extrabold text-xs shrink-0 animate-pulse">
-                        Kurang {need} pcs
+                  <div key={item.nama} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-[#260000] truncate">{item.nama}</span>
+                      <span className="font-extrabold text-[#8C0000] tabular-nums shrink-0 animate-pulse">
+                        {item.stok}/{item.minStok}
                       </span>
                     </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-gray-500">Batas minimum: {item.minStok} pcs</span>
-                        <span className="font-extrabold text-red-700">Sisa {item.stok} pcs</span>
-                      </div>
-                      <div className="w-full h-2 bg-red-100 rounded-full overflow-hidden">
-                        <div
-                          style={{ width: `${pct}%` }}
-                          className="h-full bg-red-600 rounded-full"
-                        />
-                      </div>
+                    <div className="w-full h-1.5 bg-[#F4F5F7] rounded-full overflow-hidden">
+                      <div
+                        style={{ width: `${ratioPct}%` }}
+                        className="h-full bg-[#8C0000] rounded-full"
+                      />
                     </div>
                   </div>
                 );
               })}
             </div>
+          </div>
+
+          {activeCard === 'stok' && (
+            <div className="px-5 py-3 bg-[#FFE100]/20 border-t border-[#8C0000]/25 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#8C0000]">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>Prioritas restok gudang</span>
+              </span>
+              <Link
+                to="/stok"
+                className="px-2.5 py-1 rounded-md bg-[#8C0000] text-[#FFE100] text-[11px] font-extrabold"
+              >
+                Kelola Stok
+              </Link>
+            </div>
           )}
         </div>
-      )}
+      </div>
+
+      {/* BARIS 5: TRANSAKSI TERBARU + FILTER METODE */}
+      <div
+        id="section-transaksi-terbaru"
+        className={`bg-white rounded-xl border shadow-2xs overflow-hidden transition ${
+          activeCard === 'transaksi'
+            ? 'border-[#8C0000] ring-2 ring-[#FFE100]'
+            : 'border-[#260000]/12'
+        }`}
+      >
+        <div className="px-5 py-3.5 border-b border-[#260000]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div>
+              <h3 className="font-bold text-[#260000] text-sm">Transaksi Terbaru</h3>
+              <p className="text-[11px] text-[#260000]/60">
+                Ringkasan nota masuk terbaru di bengkel
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {['Semua', 'QRIS', 'Tunai', 'VA'].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMethodFilter(m)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                    methodFilter === m
+                      ? 'bg-[#260000] text-[#FFE100]'
+                      : 'bg-[#F4F5F7] text-[#260000] hover:bg-[#FFE100]/30'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Link
+            to="/riwayat"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#8C0000] hover:underline"
+          >
+            Lihat semua <ArrowRight size={14} />
+          </Link>
+        </div>
+
+        <div className="p-5 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="text-[11px] font-bold uppercase border-b border-[#260000]/10">
+                <th className="py-2.5 pr-2">No Nota</th>
+                <th className="py-2.5 px-2">Waktu</th>
+                <th className="py-2.5 px-2">Kasir</th>
+                <th className="py-2.5 px-2">Metode</th>
+                <th className="py-2.5 px-2">Total</th>
+                <th className="py-2.5 pl-2 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#260000]/10">
+              {displayedTransactions.map((trx) => (
+                <tr key={trx.nota}>
+                  <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
+                    {trx.nota}
+                  </td>
+                  <td className="py-3 px-2 text-xs text-[#260000]/70 whitespace-nowrap tabular-nums">
+                    {trx.waktu}
+                  </td>
+                  <td className="py-3 px-2 font-semibold text-[#260000] whitespace-nowrap">
+                    {trx.kasir}
+                  </td>
+                  <td className="py-3 px-2 text-xs text-[#260000]/75">{trx.metode}</td>
+                  <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap tabular-nums">
+                    {formatRupiah(trx.total)}
+                  </td>
+                  <td className="py-3 pl-2 text-right">
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
+                        trx.status === 'Menunggu'
+                          ? 'bg-[#FFE100] text-[#8C0000] animate-pulse'
+                          : 'bg-[#FFE100]/35 text-[#260000]'
+                      }`}
+                    >
+                      {trx.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

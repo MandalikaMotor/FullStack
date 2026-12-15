@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { User, Lock, Eye, EyeOff, Users, Check } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { User, Lock, Eye, EyeOff, Check } from 'lucide-react';
 import AuthLayout from '../../layouts/AuthLayout';
 
 export default function Login() {
@@ -27,7 +27,9 @@ export default function Login() {
     <AuthLayout mode="login" showOnlineStatus={true}>
       <h2 className="text-2xl font-extrabold text-[#260000]">Selamat Datang</h2>
       <p className="text-xs sm:text-sm text-gray-500 mt-1">
-        {role === 'kasir' ? 'Masuk untuk memulai shift kasir' : 'Masuk untuk memantau operasional bengkel'}
+        {role === 'kasir'
+          ? 'Masuk untuk memulai shift kasir'
+          : 'Masuk untuk memantau operasional bengkel'}
       </p>
 
       {/* Switcher Role Kasir / Owner */}
@@ -97,7 +99,9 @@ export default function Login() {
           >
             <span
               className={`w-4 h-4 rounded-full flex items-center justify-center transition ${
-                rememberMe ? 'bg-[#FFE100] text-[#260000]' : 'border border-gray-300 bg-white'
+                rememberMe
+                  ? 'bg-[#FFE100] text-[#260000]'
+                  : 'border border-gray-300 bg-white'
               }`}
             >
               {rememberMe && <Check size={11} strokeWidth={3} />}
@@ -122,22 +126,6 @@ export default function Login() {
           Masuk
         </button>
       </form>
-
-      {/* Divider "atau" */}
-      <div className="relative flex items-center justify-center my-5">
-        <div className="border-t border-gray-200 w-full" />
-        <span className="bg-white px-3 text-xs text-gray-400">atau</span>
-        <div className="border-t border-gray-200 w-full" />
-      </div>
-
-      {/* Tombol Buat Akun Baru */}
-      <Link
-        to="/register"
-        className="w-full py-2.5 rounded-full border-2 border-[#8C0000] text-[#8C0000] hover:bg-[#8C0000] hover:text-white font-bold text-sm flex items-center justify-center gap-2 transition"
-      >
-        <Users size={17} />
-        Buat Akun Baru
-      </Link>
 
       <p className="text-center text-[11px] text-gray-400 mt-4">
         Butuh bantuan? Hubungi Owner bengkel
