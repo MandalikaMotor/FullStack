@@ -2,7 +2,6 @@
 import {
   Download,
   Printer,
-  Calendar,
   X,
   TrendingUp,
   Receipt,
@@ -38,7 +37,74 @@ import {
   mapReportData,
 } from '../../services/reportService';
 
+import CustomDatePicker from '../../components/CustomDatePicker';
 
+
+function normalizePaymentMethod(metode) {
+  const raw = String(metode || '').toLowerCase();
+  if (raw.includes('qris')) return 'QRIS';
+  if (raw.includes('tunai')) return 'Tunai';
+  return 'Virtual Account';
+}
+
+function groupTransactionsByMethod(transactions = []) {
+  const order = ['QRIS', 'Tunai', 'Virtual Account'];
+  const map = {
+    QRIS: [],
+    Tunai: [],
+    'Virtual Account': [],
+  };
+
+  transactions.forEach((trx) => {
+    const key = normalizePaymentMethod(trx.metode);
+    map[key].push(trx);
+  });
+
+  return order.map((method) => {
+    const items = [...map[method]].sort((a, b) => b.total - a.total);
+    const subtotal = items.reduce((sum, item) => sum + item.total, 0);
+    return {
+      method,
+      items,
+      subtotal,
+    };
+  });
+}
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const cleanText = String(text || '');
+  if (!cleanText) return [''];
+  const words = cleanText.split(/\s+/);
+  const lines = [];
+  let current = '';
+
+  words.forEach((word) => {
+    const testLine = current ? `${current} ${word}` : word;
+    if (ctx.measureText(testLine).width <= maxWidth) {
+      current = testLine;
+    } else {
+      if (current) lines.push(current);
+      if (ctx.measureText(word).width > maxWidth) {
+        let chunk = '';
+        for (let i = 0; i < word.length; i += 1) {
+          const nextChunk = chunk + word[i];
+          if (ctx.measureText(nextChunk).width > maxWidth && chunk) {
+            lines.push(chunk);
+            chunk = word[i];
+          } else {
+            chunk = nextChunk;
+          }
+        }
+        current = chunk;
+      } else {
+        current = word;
+      }
+    }
+  });
+
+  if (current) lines.push(current);
+  return lines.length ? lines : [''];
+}
 
 function ExactNominalTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;
@@ -66,9 +132,80 @@ function drawRoundedRect(ctx, x, y, w, h, r, fillColor, strokeColor = null) {
   }
 }
 
-function renderReportPageCanvas({
+function drawCanvasHeader(ctx, width, periodText, printedDateText) {
+  const headerH = 140;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, headerH);
+
+  drawRoundedRect(ctx, 48, 34, 62, 62, 15, '#8C0000');
+  ctx.fillStyle = '#FFE100';
+  ctx.font = '900 36px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('M', 79, 66);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#8C0000';
+  ctx.font = '900 30px sans-serif';
+  ctx.fillText('Mandalika Motor', 128, 62);
+
+  ctx.fillStyle = '#260000';
+  ctx.font = '700 17px sans-serif';
+  ctx.fillText('Laporan Transaksi Kasir', 128, 92);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8C0000';
+  ctx.font = '800 12px sans-serif';
+  ctx.fillText('PERIODE', width - 48, 44);
+
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 19px sans-serif';
+  ctx.fillText(periodText, width - 48, 70);
+
+  ctx.fillStyle = '#6B7280';
+  ctx.font = '500 14px sans-serif';
+  ctx.fillText(`Dicetak ${printedDateText}`, width - 48, 94);
+
+  // Garis merah tegas di bawah header putih
+  ctx.fillStyle = '#8C0000';
+  ctx.fillRect(48, headerH - 4, width - 96, 3.5);
+
+  return headerH + 22;
+}
+
+function drawCanvasFooter(
+  ctx,
+  width,
+  height,
+  printedBy,
+  paperSize,
+  orientation,
   pageNumber,
-  totalPages,
+  totalPages
+) {
+  const footerY = height - 36;
+  ctx.strokeStyle = '#E5E7EB';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(48, footerY - 14);
+  ctx.lineTo(width - 48, footerY - 14);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6B7280';
+  ctx.font = '600 12px sans-serif';
+  ctx.fillText(
+    `Dicetak oleh ${printedBy} · Mandalika Motor (${paperSize} - ${orientation})`,
+    48,
+    footerY
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillText(`Halaman ${pageNumber} / ${totalPages}`, width - 48, footerY);
+}
+
+function buildFullCashierReportCanvases({
   periodText,
   printedDateText,
   printedBy,
@@ -76,292 +213,478 @@ function renderReportPageCanvas({
   orientation,
   data,
   payments,
-  options,
 }) {
+  const RENDER_SCALE = 2;
   const isLandscape = orientation === 'Landscape';
   const width = isLandscape ? 1400 : 1000;
   const height = isLandscape ? 1000 : 1414;
+  const leftEdge = 48;
+  const rightEdge = width - 48;
+  const contentWidth = rightEdge - leftEdge;
+  const bottomLimit = height - 74;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const colNotaX = leftEdge + 12;
+  const colWaktuX = leftEdge + 114;
+  const colCustX = leftEdge + 184;
+  const colCustW = 215;
+  const colSvcX = colCustX + colCustW + 14;
+  const colNominalRightX = rightEdge - 12;
+  const colNominalW = 132;
+  const colMethodW = 165;
+  const colMethodX = colNominalRightX - colNominalW - colMethodW - 14;
+  const colSvcW = Math.max(120, colMethodX - colSvcX - 14);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, width, height);
+  const sortedTransactions = [...(data.transactions || [])].sort((a, b) => b.total - a.total);
+  const groupedByMethod = groupTransactionsByMethod(data.transactions || []);
+  const highestTrx = sortedTransactions[0]?.total || data.tertinggi;
+  const lowestTrx = sortedTransactions[sortedTransactions.length - 1]?.total || 0;
 
-  const headerH = 165;
-  const grad = ctx.createLinearGradient(0, 0, width, 0);
-  grad.addColorStop(0, '#8C0000');
-  grad.addColorStop(0.65, '#720000');
-  grad.addColorStop(1, '#4A0000');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, headerH);
+  const pages = [];
+  let ctx = null;
+  let y = 0;
 
-  ctx.fillStyle = '#FFE100';
-  ctx.fillRect(0, headerH - 12, width, 12);
+  const startNewPage = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width * RENDER_SCALE;
+    canvas.height = height * RENDER_SCALE;
+    const c2d = canvas.getContext('2d');
+    c2d.scale(RENDER_SCALE, RENDER_SCALE);
+    c2d.fillStyle = '#FFFFFF';
+    c2d.fillRect(0, 0, width, height);
+    y = drawCanvasHeader(c2d, width, periodText, printedDateText);
+    pages.push(canvas);
+    ctx = c2d;
+  };
 
-  drawRoundedRect(ctx, 48, 38, 68, 68, 16, '#FFE100');
-  ctx.fillStyle = '#8C0000';
-  ctx.font = '900 40px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('M', 82, 73);
+  const ensureSpace = (neededHeight) => {
+    if (!ctx || y + neededHeight > bottomLimit) {
+      startNewPage();
+    }
+  };
 
+  startNewPage();
+
+  // 1. 4 Kartu KPI Utama
+  ensureSpace(124);
+  const kpis = [
+    { label: 'Total Pendapatan', value: formatRupiah(data.omzet), accent: true },
+    { label: 'Jumlah Transaksi', value: `${data.totalTrx}`, accent: false },
+    { label: 'Rata-rata / Transaksi', value: formatRupiah(data.rataRata), accent: false },
+    {
+      label: 'Tertinggi / Terendah',
+      value: `${formatRupiah(highestTrx)} / ${formatRupiah(lowestTrx)}`,
+      accent: false,
+    },
+  ];
+
+  const gap = 16;
+  const cardW = (contentWidth - gap * 3) / 4;
+  const cardH = 100;
+
+  kpis.forEach((k, idx) => {
+    const x = leftEdge + idx * (cardW + gap);
+    drawRoundedRect(ctx, x, y, cardW, cardH, 14, '#FAF6F5', '#EFE4E4');
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '600 13px sans-serif';
+    ctx.fillText(k.label, x + 16, y + 30);
+
+    ctx.fillStyle = k.accent ? '#8C0000' : '#260000';
+    ctx.font = idx === 3 ? '800 15px sans-serif' : '900 22px sans-serif';
+    ctx.fillText(k.value, x + 16, y + 70, cardW - 32);
+  });
+
+  y += cardH + 26;
+
+  // 2. Grafik Pendapatan Harian & Rincian per Kategori
+  ensureSpace(325);
+  const rowH = 300;
+  const leftW = Math.round(contentWidth * 0.56);
+  const rightW = contentWidth - leftW - 20;
+
+  drawRoundedRect(ctx, leftEdge, y, leftW, rowH, 16, '#FFFFFF', '#E5E7EB');
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 32px sans-serif';
-  ctx.fillText('Mandalika Motor', 136, 68);
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 17px sans-serif';
+  ctx.fillText(`Pendapatan Harian (${data.label})`, leftEdge + 20, y + 30);
 
-  ctx.fillStyle = '#FFE100';
-  ctx.font = '700 20px sans-serif';
-  ctx.fillText('Laporan Transaksi', 136, 102);
+  const plotX = leftEdge + 24;
+  const plotY = y + 66;
+  const plotW = leftW - 48;
+  const plotH = 185;
+  const maxVal = Math.max(...data.chart.map((d) => d.nilai), 1);
 
+  drawRoundedRect(ctx, plotX - 8, plotY - 8, plotW + 16, plotH + 40, 12, '#FBF8F8');
+
+  const barGap = 14;
+  const barW = Math.max(18, (plotW - barGap * (data.chart.length + 1)) / data.chart.length);
+
+  data.chart.forEach((item, idx) => {
+    const bx = plotX + barGap + idx * (barW + barGap);
+    const bh = Math.max(14, Math.round((item.nilai / maxVal) * (plotH - 26)));
+    const by = plotY + plotH - bh;
+    const isLast = idx === data.chart.length - 1;
+
+    drawRoundedRect(ctx, bx, by, barW, bh, 5, isLast ? '#FFE100' : '#8C0000');
+
+    ctx.fillStyle = '#260000';
+    ctx.font = '700 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${Math.round(item.nilai / 1000)}rb`, bx + barW / 2, by - 5);
+
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '700 11px sans-serif';
+    ctx.fillText(item.label, bx + barW / 2, plotY + plotH + 18);
+  });
+
+  const rx = leftEdge + leftW + 20;
+  drawRoundedRect(ctx, rx, y, rightW, rowH, 16, '#FFFFFF', '#E5E7EB');
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 17px sans-serif';
+  ctx.fillText('Rincian per Kategori', rx + 20, y + 30);
+
+  const categories = [
+    { nama: 'Servis', porsi: '58%', nilai: Math.round(data.omzet * 0.58) },
+    { nama: 'Suku cadang', porsi: '27%', nilai: Math.round(data.omzet * 0.27) },
+    { nama: 'Oli', porsi: '15%', nilai: Math.round(data.omzet * 0.15) },
+  ];
+
+  let ty = y + 66;
+  ctx.fillStyle = '#8C0000';
+  ctx.font = '800 11px sans-serif';
+  ctx.fillText('KATEGORI', rx + 20, ty);
+  ctx.fillText('PORSI', rx + rightW * 0.44, ty);
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#FFE100';
-  ctx.font = '800 13px sans-serif';
-  ctx.fillText('PERIODE', width - 48, 48);
+  ctx.fillText('PENDAPATAN', rx + rightW - 20, ty);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 20px sans-serif';
-  ctx.fillText(periodText, width - 48, 76);
+  ty += 14;
+  ctx.strokeStyle = '#F3F4F6';
+  ctx.beginPath();
+  ctx.moveTo(rx + 20, ty);
+  ctx.lineTo(rx + rightW - 20, ty);
+  ctx.stroke();
 
-  ctx.fillStyle = '#F3D8D8';
-  ctx.font = '500 15px sans-serif';
-  ctx.fillText(`Dicetak ${printedDateText}`, width - 48, 104);
-
-  let cursorY = headerH + 34;
-
-  if (pageNumber === 1) {
-    if (options.includeKpi) {
-      const kpis = [
-        { label: 'Total Pendapatan', value: formatRupiah(data.omzet), accent: true },
-        { label: 'Jumlah Transaksi', value: `${data.totalTrx} Nota`, accent: false },
-        { label: 'Rata-rata / Transaksi', value: formatRupiah(data.rataRata), accent: false },
-        { label: 'Transaksi Tertinggi', value: formatRupiah(data.tertinggi), accent: false },
-      ];
-
-      const gap = 18;
-      const cardW = (width - 96 - gap * 3) / 4;
-      const cardH = 108;
-
-      kpis.forEach((k, idx) => {
-        const x = 48 + idx * (cardW + gap);
-        drawRoundedRect(ctx, x, cursorY, cardW, cardH, 16, '#FAF6F5', '#EFE4E4');
-
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#6B7280';
-        ctx.font = '600 14px sans-serif';
-        ctx.fillText(k.label, x + 18, cursorY + 34);
-
-        ctx.fillStyle = k.accent ? '#8C0000' : '#260000';
-        ctx.font = '900 24px sans-serif';
-        ctx.fillText(k.value, x + 18, cursorY + 76);
-      });
-
-      cursorY += cardH + 32;
-    }
-
-    if (options.includeChart || options.includeCategory) {
-      const rowH = 340;
-      const leftW = options.includeChart && options.includeCategory ? 530 : width - 96;
-      const rightW = width - 96 - leftW - 24;
-
-      if (options.includeChart) {
-        drawRoundedRect(ctx, 48, cursorY, leftW, rowH, 18, '#FFFFFF', '#E5E7EB');
-
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#260000';
-        ctx.font = '800 18px sans-serif';
-        ctx.fillText(`Grafik Pendapatan (${data.label})`, 72, cursorY + 34);
-
-        ctx.fillStyle = '#9CA3AF';
-        ctx.font = '500 13px sans-serif';
-        ctx.fillText('Dalam rupiah', 72, cursorY + 55);
-
-        const plotX = 76;
-        const plotY = cursorY + 95;
-        const plotW = leftW - 56;
-        const plotH = 185;
-        const maxVal = Math.max(...data.chart.map((d) => d.nilai), 1);
-
-        ctx.strokeStyle = '#E5E7EB';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(plotX, plotY + plotH);
-        ctx.lineTo(plotX + plotW, plotY + plotH);
-        ctx.stroke();
-
-        const barGap = 14;
-        const barW = Math.max(16, (plotW - barGap * (data.chart.length + 1)) / data.chart.length);
-
-        data.chart.forEach((item, idx) => {
-          const bx = plotX + barGap + idx * (barW + barGap);
-          const bh = Math.max(12, Math.round((item.nilai / maxVal) * (plotH - 26)));
-          const by = plotY + plotH - bh;
-          const isLast = idx === data.chart.length - 1;
-
-          drawRoundedRect(ctx, bx, by, barW, bh, 6, isLast ? '#FFE100' : '#8C0000');
-
-          ctx.fillStyle = '#6B7280';
-          ctx.font = '700 12px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(item.label, bx + barW / 2, plotY + plotH + 22);
-        });
-      }
-
-      if (options.includeCategory) {
-        const rx = options.includeChart ? 48 + leftW + 24 : 48;
-        drawRoundedRect(ctx, rx, cursorY, rightW, rowH, 18, '#FFFFFF', '#E5E7EB');
-
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#260000';
-        ctx.font = '800 18px sans-serif';
-        ctx.fillText('Rincian per Kategori', rx + 24, cursorY + 34);
-
-        const categories = data.categories;
-
-        let ty = cursorY + 74;
-        ctx.fillStyle = '#8C0000';
-        ctx.font = '800 12px sans-serif';
-        ctx.fillText('KATEGORI', rx + 24, ty);
-        ctx.fillText('PORSI', rx + rightW * 0.45, ty);
-        ctx.textAlign = 'right';
-        ctx.fillText('PENDAPATAN', rx + rightW - 24, ty);
-
-        ty += 16;
-        ctx.strokeStyle = '#F3F4F6';
-        ctx.beginPath();
-        ctx.moveTo(rx + 24, ty);
-        ctx.lineTo(rx + rightW - 24, ty);
-        ctx.stroke();
-
-        categories.forEach((cat) => {
-          ty += 52;
-          ctx.textAlign = 'left';
-          ctx.fillStyle = '#260000';
-          ctx.font = '700 16px sans-serif';
-          ctx.fillText(cat.nama, rx + 24, ty);
-
-          ctx.fillStyle = '#6B7280';
-          ctx.font = '600 15px sans-serif';
-          ctx.fillText(cat.porsi, rx + rightW * 0.45, ty);
-
-          ctx.textAlign = 'right';
-          ctx.fillStyle = '#260000';
-          ctx.font = '800 16px sans-serif';
-          ctx.fillText(formatRupiah(cat.nilai), rx + rightW - 24, ty);
-        });
-      }
-
-      cursorY += rowH + 30;
-    }
-
-    if (options.includeCategory) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#260000';
-      ctx.font = '800 18px sans-serif';
-      ctx.fillText('Metode Pembayaran', 48, cursorY + 14);
-
-      cursorY += 34;
-
-      payments.forEach((pm) => {
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#260000';
-        ctx.font = '700 15px sans-serif';
-        ctx.fillText(pm.nama, 48, cursorY + 14);
-
-        const barBgX = 270;
-        const barBgW = width - 48 - barBgX - 190;
-        drawRoundedRect(ctx, barBgX, cursorY + 3, barBgW, 14, 7, '#F3F4F6');
-
-        const fillHex = pm.color.includes('FFE100')
-          ? '#FFE100'
-          : pm.color.includes('260000')
-            ? '#260000'
-            : '#8C0000';
-        const fillW = Math.max(18, Math.round((pm.persen / 100) * barBgW));
-        drawRoundedRect(ctx, barBgX, cursorY + 3, fillW, 14, 7, fillHex);
-
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#260000';
-        ctx.font = '700 14px sans-serif';
-        ctx.fillText(`${pm.persen}% - ${pm.trx} trx`, width - 48, cursorY + 15);
-
-        cursorY += 42;
-      });
-    }
-  } else {
+  categories.forEach((cat) => {
+    ty += 56;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#260000';
-    ctx.font = '800 20px sans-serif';
-    ctx.fillText(`Daftar Semua Transaksi (${periodText})`, 48, cursorY + 16);
+    ctx.font = '700 15px sans-serif';
+    ctx.fillText(cat.nama, rx + 20, ty);
 
-    cursorY += 44;
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '600 14px sans-serif';
+    ctx.fillText(cat.porsi, rx + rightW * 0.44, ty);
 
-    drawRoundedRect(ctx, 48, cursorY, width - 96, 40, 10, '#FAF6F5');
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#260000';
+    ctx.font = '800 15px sans-serif';
+    ctx.fillText(formatRupiah(cat.nilai), rx + rightW - 20, ty);
+  });
+
+  y += rowH + 24;
+
+  // 3. Rincian per Metode Pembayaran & Rata-rata per Jenis Pekerjaan
+  ensureSpace(190);
+  const halfW = (contentWidth - 20) / 2;
+
+  drawRoundedRect(ctx, leftEdge, y, halfW, 175, 18, '#FFFFFF', '#E5E7EB');
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 16px sans-serif';
+  ctx.fillText('Rincian per Metode Pembayaran', leftEdge + 20, y + 30);
+
+  let py = y + 56;
+  payments.forEach((pm) => {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#260000';
+    ctx.font = '700 13px sans-serif';
+    ctx.fillText(pm.nama, leftEdge + 20, py + 11, 125);
+
+    const barBgX = leftEdge + 152;
+    const barBgW = Math.max(60, halfW - 345);
+    drawRoundedRect(ctx, barBgX, py + 2, barBgW, 12, 6, '#F3F4F6');
+
+    const fillHex = pm.color.includes('FFE100')
+      ? '#FFE100'
+      : pm.color.includes('260000')
+        ? '#260000'
+        : '#8C0000';
+    const fillW = Math.max(14, Math.round((pm.persen / 100) * barBgW));
+    drawRoundedRect(ctx, barBgX, py + 2, fillW, 12, 6, fillHex);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#260000';
+    ctx.font = '700 12px sans-serif';
+    ctx.fillText(
+      `${pm.persen}% (${pm.trx} trx) · ${formatRupiah(pm.nominal)}`,
+      leftEdge + halfW - 18,
+      py + 11,
+      180
+    );
+
+    py += 36;
+  });
+
+  const avgX = leftEdge + halfW + 20;
+  drawRoundedRect(ctx, avgX, y, halfW, 175, 18, '#FFFFFF', '#E5E7EB');
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 16px sans-serif';
+  ctx.fillText('Rata-rata per Jenis Pekerjaan', avgX + 20, y + 30);
+
+  const avgRows = [
+    { label: 'Servis Rutin / Ringan', val: formatRupiah(data.rataServisRingan) },
+    { label: 'Suku Cadang & Oli', val: formatRupiah(data.rataSparepart) },
+    { label: 'Servis Besar / Overhaul', val: formatRupiah(data.rataServisBesar) },
+    { label: 'Rata-rata Semua Nota', val: formatRupiah(data.rataRata) },
+  ];
+
+  let ay = y + 56;
+  avgRows.forEach((ar) => {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '600 13px sans-serif';
+    ctx.fillText(ar.label, avgX + 20, ay + 8, halfW - 155);
+
+    ctx.textAlign = 'right';
     ctx.fillStyle = '#8C0000';
     ctx.font = '800 13px sans-serif';
-    ctx.fillText('NO. NOTA', 66, cursorY + 25);
-    ctx.fillText('PELANGGAN', 235, cursorY + 25);
-    ctx.fillText('LAYANAN', 435, cursorY + 25);
-    ctx.fillText('METODE', width - 275, cursorY + 25);
-    ctx.textAlign = 'right';
-    ctx.fillText('TOTAL', width - 66, cursorY + 25);
+    ctx.fillText(ar.val, avgX + halfW - 20, ay + 8, 125);
 
-    cursorY += 52;
+    ay += 28;
+  });
 
-    data.transactions.forEach((trx) => {
+  y += 198;
+
+  const drawTableHeader = (sectionTitle = null) => {
+    if (sectionTitle) {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#260000';
-      ctx.font = '800 14px sans-serif';
-      ctx.fillText(trx.nota, 66, cursorY + 16);
+      ctx.font = '800 17px sans-serif';
+      ctx.fillText(sectionTitle, leftEdge, y + 14);
+      y += 28;
+    }
+    drawRoundedRect(ctx, leftEdge, y, contentWidth, 36, 8, '#FAF6F5', '#EFE4E4');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8C0000';
+    ctx.font = '800 11px sans-serif';
+    ctx.fillText('NO. NOTA', colNotaX, y + 22);
+    ctx.fillText('WAKTU', colWaktuX, y + 22);
+    ctx.fillText('PELANGGAN / KENDARAAN', colCustX, y + 22);
+    ctx.fillText('LAYANAN', colSvcX, y + 22);
+    ctx.fillText('METODE', colMethodX, y + 22);
+    ctx.textAlign = 'right';
+    ctx.fillText('NOMINAL', colNominalRightX, y + 22);
+    y += 44;
+  };
+
+  // 4A. TABEL 1: Rincian Transaksi (Urutan Tertinggi ke Terendah)
+  ensureSpace(95);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 17px sans-serif';
+  ctx.fillText(`Rincian Transaksi (${periodText}) — Urutan Tertinggi ke Terendah`, leftEdge, y + 14);
+  y += 28;
+
+  drawTableHeader();
+
+  sortedTransactions.forEach((trx, idx) => {
+    ctx.font = '700 12px sans-serif';
+    const custLines = wrapCanvasText(ctx, `${trx.pelanggan} · ${trx.kendaraan}`, colCustW);
+
+    ctx.font = '600 12px sans-serif';
+    const svcLines = wrapCanvasText(ctx, trx.layanan, colSvcW);
+
+    ctx.font = '700 12px sans-serif';
+    const methodText = `${trx.metode} (${trx.status})`;
+    const methodLines = wrapCanvasText(ctx, methodText, colMethodW);
+
+    const maxLines = Math.max(custLines.length, svcLines.length, methodLines.length, 1);
+    const lineStep = 17;
+    const textBlockH = maxLines * lineStep;
+    const totalRowH = textBlockH + 14;
+
+    if (y + totalRowH > bottomLimit) {
+      startNewPage();
+      drawTableHeader(`Rincian Transaksi (${periodText}) — Tertinggi ke Terendah (Lanjutan)`);
+    }
+
+    if (idx === 0) {
+      drawRoundedRect(ctx, leftEdge - 4, y - 6, contentWidth + 8, textBlockH + 8, 8, '#FFFDF2');
+    }
+
+    const baseTextY = y + 12;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8C0000';
+    ctx.font = '800 12px sans-serif';
+    ctx.fillText(trx.nota, colNotaX, baseTextY);
+
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '600 12px sans-serif';
+    ctx.fillText(trx.waktu, colWaktuX, baseTextY);
+
+    ctx.fillStyle = '#260000';
+    ctx.font = '700 12px sans-serif';
+    custLines.forEach((line, lIdx) => {
+      ctx.fillText(line, colCustX, baseTextY + lIdx * lineStep);
+    });
+
+    ctx.fillStyle = '#374151';
+    ctx.font = '600 12px sans-serif';
+    svcLines.forEach((line, lIdx) => {
+      ctx.fillText(line, colSvcX, baseTextY + lIdx * lineStep);
+    });
+
+    ctx.fillStyle = '#260000';
+    ctx.font = '700 12px sans-serif';
+    methodLines.forEach((line, lIdx) => {
+      ctx.fillText(line, colMethodX, baseTextY + lIdx * lineStep);
+    });
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = idx === 0 ? '#8C0000' : '#260000';
+    ctx.font = '800 13px sans-serif';
+    ctx.fillText(formatRupiah(trx.total), colNominalRightX, baseTextY);
+
+    y += textBlockH + 4;
+    ctx.strokeStyle = '#F3F4F6';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(leftEdge, y);
+    ctx.lineTo(rightEdge, y);
+    ctx.stroke();
+    y += 10;
+  });
+
+  y += 16;
+
+  // 4B. TABEL 2: Rincian Transaksi per Metode Pembayaran
+  ensureSpace(95);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 17px sans-serif';
+  ctx.fillText(`Rincian Transaksi per Metode Pembayaran (${periodText})`, leftEdge, y + 14);
+  y += 30;
+
+  groupedByMethod.forEach((group) => {
+    ensureSpace(84);
+
+    drawRoundedRect(ctx, leftEdge, y, contentWidth, 34, 8, '#FAF6F5', '#EFE4E4');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8C0000';
+    ctx.font = '800 12px sans-serif';
+    ctx.fillText(`${group.method} (${group.items.length} nota)`, colNotaX, y + 21);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#260000';
+    ctx.font = '800 12px sans-serif';
+    ctx.fillText(`Subtotal: ${formatRupiah(group.subtotal)}`, colNominalRightX, y + 21);
+    y += 40;
+
+    if (group.items.length === 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '600 12px sans-serif';
+      ctx.fillText('Tidak ada transaksi pada metode ini.', colNotaX, y + 14);
+      y += 32;
+      return;
+    }
+
+    group.items.forEach((trx) => {
+      ctx.font = '700 12px sans-serif';
+      const custLines = wrapCanvasText(ctx, `${trx.pelanggan} · ${trx.kendaraan}`, colCustW);
+
+      ctx.font = '600 12px sans-serif';
+      const svcLines = wrapCanvasText(ctx, trx.layanan, colSvcW);
+      const statusLines = wrapCanvasText(ctx, trx.status, colMethodW);
+
+      const maxLines = Math.max(custLines.length, svcLines.length, statusLines.length, 1);
+      const lineStep = 17;
+      const textBlockH = maxLines * lineStep;
+      const totalRowH = textBlockH + 14;
+
+      if (y + totalRowH > bottomLimit) {
+        startNewPage();
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#260000';
+        ctx.font = '800 17px sans-serif';
+        ctx.fillText(
+          `Rincian Transaksi per Metode Pembayaran (${group.method} — Lanjutan)`,
+          leftEdge,
+          y + 14
+        );
+        y += 30;
+      }
+
+      const baseTextY = y + 12;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#8C0000';
+      ctx.font = '800 12px sans-serif';
+      ctx.fillText(trx.nota, colNotaX, baseTextY);
+
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '600 12px sans-serif';
+      ctx.fillText(trx.waktu, colWaktuX, baseTextY);
+
+      ctx.fillStyle = '#260000';
+      ctx.font = '700 12px sans-serif';
+      custLines.forEach((line, lIdx) => {
+        ctx.fillText(line, colCustX, baseTextY + lIdx * lineStep);
+      });
 
       ctx.fillStyle = '#374151';
-      ctx.font = '600 14px sans-serif';
-      ctx.fillText(trx.pelanggan, 235, cursorY + 16);
-      ctx.fillText(trx.layanan, 435, cursorY + 16);
+      ctx.font = '600 12px sans-serif';
+      svcLines.forEach((line, lIdx) => {
+        ctx.fillText(line, colSvcX, baseTextY + lIdx * lineStep);
+      });
 
-      ctx.fillStyle = '#8C0000';
-      ctx.font = '700 13px sans-serif';
-      ctx.fillText(trx.metode, width - 275, cursorY + 16);
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '600 12px sans-serif';
+      statusLines.forEach((line, lIdx) => {
+        ctx.fillText(line, colMethodX, baseTextY + lIdx * lineStep);
+      });
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#260000';
-      ctx.font = '800 14px sans-serif';
-      ctx.fillText(formatRupiah(trx.total), width - 66, cursorY + 16);
+      ctx.font = '800 13px sans-serif';
+      ctx.fillText(formatRupiah(trx.total), colNominalRightX, baseTextY);
 
-      cursorY += 28;
+      y += textBlockH + 4;
       ctx.strokeStyle = '#F3F4F6';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(48, cursorY);
-      ctx.lineTo(width - 48, cursorY);
+      ctx.moveTo(leftEdge, y);
+      ctx.lineTo(rightEdge, y);
       ctx.stroke();
-      cursorY += 16;
+      y += 10;
     });
-  }
 
-  const footerY = height - 42;
-  ctx.strokeStyle = '#E5E7EB';
-  ctx.beginPath();
-  ctx.moveTo(48, footerY - 16);
-  ctx.lineTo(width - 48, footerY - 16);
-  ctx.stroke();
+    y += 10;
+  });
 
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#6B7280';
-  ctx.font = '600 13px sans-serif';
-  ctx.fillText(
-    `Dicetak oleh ${printedBy} - Mandalika Motor (${paperSize} - ${orientation})`,
-    48,
-    footerY
-  );
+  const totalPages = pages.length;
+  pages.forEach((canvas, idx) => {
+    const pCtx = canvas.getContext('2d');
+    pCtx.save();
+    pCtx.scale(RENDER_SCALE, RENDER_SCALE);
+    drawCanvasFooter(
+      pCtx,
+      width,
+      height,
+      printedBy,
+      paperSize,
+      orientation,
+      idx + 1,
+      totalPages
+    );
+    pCtx.restore();
+  });
 
-  ctx.textAlign = 'right';
-  ctx.fillText(`Halaman ${pageNumber} / ${totalPages}`, width - 48, footerY);
-
-  return canvas;
+  return pages;
 }
 
 function buildStyledPdfBlobFromCanvases(canvases, paperSize, orientation) {
@@ -425,7 +748,7 @@ function buildStyledPdfBlobFromCanvases(canvases, paperSize, orientation) {
 
   for (let i = 0; i < pageCount; i += 1) {
     const c = canvases[i];
-    const dataUrl = c.toDataURL('image/jpeg', 0.92);
+    const dataUrl = c.toDataURL('image/jpeg', 0.98);
     const base64 = dataUrl.split(',')[1];
     const binaryStr = atob(base64);
     const imgBytes = new Uint8Array(binaryStr.length);
@@ -469,43 +792,29 @@ function buildStyledPdfBlobFromCanvases(canvases, paperSize, orientation) {
 
 function ReportHeaderBanner({ activePeriodText, todayReadable }) {
   return (
-    <div
-      style={{ backgroundColor: '#8C0000' }}
-      className="relative bg-gradient-to-r from-[#8C0000] via-[#7A0000] to-[#540000] text-white px-6 pt-5 pb-8"
-    >
+    <div className="bg-white px-6 pt-5 pb-4 border-b-[3px] border-[#8C0000]">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div
-            style={{ backgroundColor: '#FFE100', color: '#8C0000' }}
-            className="w-11 h-11 rounded-xl bg-[#FFE100] text-[#8C0000] font-black text-xl flex items-center justify-center shrink-0"
+            style={{ backgroundColor: '#8C0000', color: '#FFE100' }}
+            className="w-11 h-11 rounded-xl bg-[#8C0000] text-[#FFE100] font-black text-xl flex items-center justify-center shrink-0"
           >
             M
           </div>
           <div>
-            <h4 className="text-lg font-extrabold leading-tight">Mandalika Motor</h4>
-            <p style={{ color: '#FFE100' }} className="text-xs font-bold text-[#FFE100] mt-0.5">
-              Laporan Transaksi
-            </p>
+            <h4 className="text-lg font-black text-[#8C0000] leading-tight">Mandalika Motor</h4>
+            <p className="text-xs font-bold text-[#260000] mt-0.5">Laporan Transaksi</p>
           </div>
         </div>
 
         <div className="text-right">
-          <span
-            style={{ color: '#FFE100' }}
-            className="text-[9px] font-extrabold uppercase tracking-wider text-[#FFE100] block"
-          >
+          <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#8C0000] block">
             PERIODE
           </span>
-          <p className="text-xs font-extrabold mt-0.5">{activePeriodText}</p>
-          <p className="text-[10px] text-red-100/80 mt-0.5">Dicetak {todayReadable}</p>
+          <p className="text-xs font-extrabold text-[#260000] mt-0.5">{activePeriodText}</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">Dicetak {todayReadable}</p>
         </div>
       </div>
-
-      <div
-        style={{ backgroundColor: '#FFE100' }}
-        className="absolute inset-x-0 bottom-0 h-3.5 bg-[#FFE100] rounded-t-[100%]"
-      />
-      <div className="absolute inset-x-0 bottom-0 h-2.5 bg-white rounded-t-[100%]" />
     </div>
   );
 }
@@ -626,9 +935,9 @@ function ReportSummarySection({
       )}
 
       {includeCategory && (
-        <div className="pt-1 space-y-2">
-          <h5 className="text-xs font-extrabold text-[#260000]">Metode Pembayaran</h5>
-          <div className="space-y-2">
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-3">
+          <h5 className="text-xs font-extrabold text-[#260000]">Rincian per Metode Pembayaran</h5>
+          <div className="space-y-2.5">
             {previewPayments.map((pm) => {
               const hexFill = pm.color.includes('FFE100')
                 ? '#FFE100'
@@ -641,7 +950,7 @@ function ReportSummarySection({
                   className="grid grid-cols-12 items-center gap-2 text-[11px]"
                 >
                   <span className="col-span-3 font-bold text-[#260000]">{pm.nama}</span>
-                  <div className="col-span-6 h-2.5 rounded-full bg-gray-100 overflow-hidden">
+                  <div className="col-span-4 h-2.5 rounded-full bg-gray-100 overflow-hidden">
                     <div
                       style={{
                         width: `${pm.persen}%`,
@@ -650,8 +959,8 @@ function ReportSummarySection({
                       className="h-full rounded-full"
                     />
                   </div>
-                  <span className="col-span-3 text-right font-bold text-[#260000]">
-                    {pm.persen}% Â· {pm.trx} trx
+                  <span className="col-span-5 text-right font-bold text-[#260000] whitespace-nowrap">
+                    {pm.persen}% ({pm.trx} trx) · {formatRupiah(pm.nominal)}
                   </span>
                 </div>
               );
@@ -664,35 +973,75 @@ function ReportSummarySection({
 }
 
 function ReportTransactionsSection({ previewData, activePeriodText }) {
+  const sorted = [...(previewData.transactions || [])].sort((a, b) => b.total - a.total);
+  const grouped = groupTransactionsByMethod(previewData.transactions || []);
+
   return (
-    <div className="p-5 space-y-2.5 text-xs">
-      <h5 className="text-xs font-extrabold text-[#260000]">
-        Daftar Semua Transaksi ({activePeriodText})
-      </h5>
-      <table className="w-full text-left text-[11px]">
-        <thead>
-          <tr className="border-b border-gray-200 text-gray-500">
-            <th className="py-2">No. Nota</th>
-            <th className="py-2">Pelanggan</th>
-            <th className="py-2">Layanan</th>
-            <th className="py-2">Metode</th>
-            <th className="py-2 text-right">Total</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
-          {previewData.transactions.map((trx) => (
-            <tr key={trx.nota}>
-              <td className="py-2 font-bold text-[#260000]">{trx.nota}</td>
-              <td className="py-2 text-gray-700">{trx.pelanggan}</td>
-              <td className="py-2 text-gray-600">{trx.layanan}</td>
-              <td className="py-2 font-semibold">{trx.metode}</td>
-              <td className="py-2 text-right font-extrabold text-[#8C0000]">
-                {formatRupiah(trx.total)}
-              </td>
+    <div className="p-5 space-y-5 text-xs">
+      <div className="space-y-2">
+        <h5 className="text-xs font-extrabold text-[#260000]">
+          1. Rincian Transaksi ({activePeriodText}) — Tertinggi ke Terendah
+        </h5>
+        <table className="w-full text-left text-[11px]">
+          <thead>
+            <tr className="border-b border-gray-200 text-gray-500">
+              <th className="py-2 pr-2">No. Nota</th>
+              <th className="py-2 px-2">Pelanggan</th>
+              <th className="py-2 px-2">Layanan</th>
+              <th className="py-2 px-2">Metode</th>
+              <th className="py-2 pl-2 text-right whitespace-nowrap">Total</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {sorted.map((trx) => (
+              <tr key={trx.nota}>
+                <td className="py-2 pr-2 font-bold text-[#260000] whitespace-nowrap">{trx.nota}</td>
+                <td className="py-2 px-2 text-gray-700">{trx.pelanggan}</td>
+                <td className="py-2 px-2 text-gray-600">{trx.layanan}</td>
+                <td className="py-2 px-2 font-semibold">{trx.metode}</td>
+                <td className="py-2 pl-2 text-right font-extrabold text-[#8C0000] whitespace-nowrap">
+                  {formatRupiah(trx.total)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="space-y-3">
+        <h5 className="text-xs font-extrabold text-[#260000]">
+          2. Rincian Transaksi per Metode Pembayaran ({activePeriodText})
+        </h5>
+        {grouped.map((group) => (
+          <div
+            key={group.method}
+            className="rounded-xl border border-gray-100 bg-[#FAF6F5]/60 p-3 space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2 font-extrabold text-[#260000]">
+              <span>
+                {group.method} ({group.items.length} nota)
+              </span>
+              <span className="text-[#8C0000] whitespace-nowrap">
+                {formatRupiah(group.subtotal)}
+              </span>
+            </div>
+            {group.items.map((trx) => (
+              <div
+                key={trx.nota}
+                className="flex items-center justify-between gap-3 text-[11px] text-gray-600 border-t border-gray-100 pt-1.5"
+              >
+                <span>
+                  <strong className="text-[#260000]">{trx.nota}</strong> · {trx.pelanggan} —{' '}
+                  {trx.layanan}
+                </span>
+                <span className="font-bold text-[#260000] whitespace-nowrap">
+                  {formatRupiah(trx.total)}
+                </span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -701,7 +1050,7 @@ function ReportFooterBar({ userName, paperSize, orientation, pageNumber, totalPa
   return (
     <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between text-[10px] text-gray-400">
       <span>
-        Dicetak oleh {userName || 'Kasir Mandalika'} Â· Mandalika Motor ({paperSize} - {orientation})
+        Dicetak oleh {userName || 'Kasir Mandalika'} · Mandalika Motor ({paperSize} - {orientation})
       </span>
       <span>
         Halaman {pageNumber} / {totalPages}
@@ -908,12 +1257,12 @@ export default function LaporanTransaksi() {
   const currentViewerPage = Math.min(viewerPage, totalViewerPages);
 
   const estimatedPdfSize = useMemo(() => {
-    let kb = 120;
-    if (includeKpi) kb += 45;
-    if (includeChart) kb += 55;
-    if (includeCategory) kb += 35;
-    if (includeAllNotes) kb += 90;
-    return `Â± ${kb} KB`;
+    let kb = 280;
+    if (includeKpi) kb += 50;
+    if (includeChart) kb += 65;
+    if (includeCategory) kb += 45;
+    if (includeAllNotes) kb += 95;
+    return `± ${kb} KB`;
   }, [includeKpi, includeChart, includeCategory, includeAllNotes]);
 
   const kpiCards = [
@@ -930,7 +1279,7 @@ export default function LaporanTransaksi() {
       id: 'transaksi',
       title: 'Jumlah Transaksi',
       value: `${currentData.totalTrx} Nota`,
-      subtitle: `${currentData.lunasTrx} lunas Â· ${currentData.menungguTrx} menunggu`,
+      subtitle: `${currentData.lunasTrx} lunas · ${currentData.menungguTrx} menunggu`,
       subtitleActive: 'text-gray-200',
       subtitleInactive: 'text-gray-400',
       icon: Receipt,
@@ -1014,12 +1363,12 @@ export default function LaporanTransaksi() {
     const blob = buildStyledPdfBlobFromCanvases(pageCanvases, paperSize, orientation);
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const slugPeriod = activePeriodText
+    const slugPeriod = targetPeriodText
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
     link.href = url;
-    link.download = `laporan-transaksi-${slugPeriod || activePeriodKey}.pdf`;
+    link.download = `laporan-transaksi-kasir-${slugPeriod || 'hari-ini'}.pdf`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1131,28 +1480,15 @@ export default function LaporanTransaksi() {
         </div>
       </div>
 
-      {/* Filter Rentang Tanggal Spesifik (Khusus Owner saat memilih Custom) */}
       {isOwner && period === 'custom' && (
         <div className="bg-white p-4 rounded-2xl border border-gray-200 flex flex-wrap items-center gap-3">
-          <Calendar size={17} className="text-[#8C0000]" />
-          <span className="text-xs font-bold text-[#260000]">Pilih Rentang Tanggal:</span>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="px-3 py-1.5 text-xs font-semibold bg-[#FBF8F8] border border-gray-200 rounded-xl"
-          />
-          <span className="text-xs text-gray-400">s/d</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="px-3 py-1.5 text-xs font-semibold bg-[#FBF8F8] border border-gray-200 rounded-xl"
-          />
+          <span className="text-xs font-extrabold text-[#260000]">Pilih Rentang Tanggal:</span>
+          <CustomDatePicker value={startDate} onChange={setStartDate} size="sm" />
+          <span className="text-xs font-bold text-gray-400">s/d</span>
+          <CustomDatePicker value={endDate} onChange={setEndDate} size="sm" />
         </div>
       )}
 
-      {/* 4 KARTU KPI INTERAKTIF */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
@@ -1203,7 +1539,6 @@ export default function LaporanTransaksi() {
         })}
       </div>
 
-      {/* TAMPILAN 1: DETAIL TOTAL PENDAPATAN */}
       {activeKpi === 'pendapatan' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-gray-100">
@@ -1281,7 +1616,6 @@ export default function LaporanTransaksi() {
         </div>
       )}
 
-      {/* TAMPILAN 2: DETAIL JUMLAH TRANSAKSI */}
       {activeKpi === 'transaksi' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1362,7 +1696,7 @@ export default function LaporanTransaksi() {
                   <tr className="text-[11px] font-bold text-gray-400 uppercase border-b border-gray-100">
                     <th className="py-3 pr-3">No. Nota</th>
                     <th className="py-3 px-3">Waktu</th>
-                    <th className="py-3 px-3">Pelanggan & Kendaraan</th>
+                    <th className="py-3 px-3">Pelanggan &amp; Kendaraan</th>
                     <th className="py-3 px-3">Rincian Layanan</th>
                     <th className="py-3 px-3">Metode</th>
                     <th className="py-3 px-3 text-right">Total</th>
@@ -1407,7 +1741,6 @@ export default function LaporanTransaksi() {
         </div>
       )}
 
-      {/* TAMPILAN 3: DETAIL RATA-RATA / TRANSAKSI */}
       {activeKpi === 'rata_rata' && (
         <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-gray-100 space-y-5">
           <div>
@@ -1429,20 +1762,20 @@ export default function LaporanTransaksi() {
                 {currentData.rataServisRingan == null ? "Belum tersedia" : formatRupiah(currentData.rataServisRingan)}
               </p>
               <p className="text-[11px] text-gray-400">
-                Ganti oli, busi, penyetelan rem & rantai
+                Ganti oli, busi, penyetelan rem &amp; rantai
               </p>
             </div>
 
             <div className="p-4 rounded-2xl bg-[#FBF8F8] border border-gray-100 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-500">Suku Cadang & Oli</span>
+                <span className="text-xs font-bold text-gray-500">Suku Cadang &amp; Oli</span>
                 <Receipt size={16} className="text-[#8C0000]" />
               </div>
               <p className="text-xl font-black text-[#260000]">
                 {currentData.rataSparepart == null ? "Belum tersedia" : formatRupiah(currentData.rataSparepart)}
               </p>
               <p className="text-[11px] text-gray-400">
-                Pembelian sparepart & cairan tanpa turun mesin
+                Pembelian sparepart &amp; cairan tanpa turun mesin
               </p>
             </div>
 
@@ -1455,7 +1788,7 @@ export default function LaporanTransaksi() {
                 {currentData.rataServisBesar == null ? "Belum tersedia" : formatRupiah(currentData.rataServisBesar)}
               </p>
               <p className="text-[11px] text-gray-200">
-                Perbaikan mesin penuh, CVT & penggantian part utama
+                Perbaikan mesin penuh, CVT &amp; penggantian part utama
               </p>
             </div>
           </div>
@@ -1472,7 +1805,6 @@ export default function LaporanTransaksi() {
         </div>
       )}
 
-      {/* TAMPILAN 4: DETAIL TRANSAKSI TERTINGGI */}
       {activeKpi === 'tertinggi' && (
         <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
           <div className="flex items-center justify-between">
@@ -1522,8 +1854,7 @@ export default function LaporanTransaksi() {
                       <span className="font-normal text-xs text-gray-500">({item.kendaraan})</span>
                     </p>
                     <p className="text-xs text-gray-600 mt-0.5">
-                      Layanan: <span className="font-semibold">{item.layanan}</span> Â· Mekanik:{' '}
-                      <span className="font-bold text-[#260000]">{item.mekanik}</span>
+                      Layanan: <span className="font-semibold">{item.layanan}</span>
                     </p>
                   </div>
                 </div>
@@ -1546,7 +1877,6 @@ export default function LaporanTransaksi() {
         </div>
       )}
 
-      {/* MODAL PREVIEW LAPORAN TRANSAKSI CUSTOM */}
       {isPdfModalOpen && (
         <div className="print-reset-wrapper fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5 overflow-y-auto">
           <div className="bg-[#FAF6F5] w-full max-w-6xl rounded-3xl shadow-2xl overflow-hidden my-auto">
@@ -1576,7 +1906,6 @@ export default function LaporanTransaksi() {
             </div>
 
             <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* SISI KIRI */}
               <div className="lg:col-span-4 space-y-4">
                 <div className="bg-white rounded-2xl p-4 shadow-2xs border border-gray-100 space-y-2.5 text-xs">
                   <div className="flex items-center gap-2 pb-1">
@@ -1638,23 +1967,24 @@ export default function LaporanTransaksi() {
 
                   {isOwner && pdfPeriod === 'custom' && (
                     <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="date"
+                      <CustomDatePicker
                         value={pdfStartDate}
-                        onChange={(e) => {
-                          setPdfStartDate(e.target.value);
+                        onChange={(val) => {
+                          setPdfStartDate(val);
                           setPdfPeriod('custom');
                         }}
-                        className="px-2.5 py-1.5 font-bold bg-[#F5F1F1] rounded-xl outline-none"
+                        size="sm"
+                        className="w-full"
                       />
-                      <input
-                        type="date"
+                      <CustomDatePicker
                         value={pdfEndDate}
-                        onChange={(e) => {
-                          setPdfEndDate(e.target.value);
+                        onChange={(val) => {
+                          setPdfEndDate(val);
                           setPdfPeriod('custom');
                         }}
-                        className="px-2.5 py-1.5 font-bold bg-[#F5F1F1] rounded-xl outline-none"
+                        size="sm"
+                        align="right"
+                        className="w-full"
                       />
                     </div>
                   )}
@@ -1770,7 +2100,6 @@ export default function LaporanTransaksi() {
                 </div>
               </div>
 
-              {/* SISI KANAN: CUSTOM VIEWER DOKUMEN */}
               <div className="lg:col-span-8 bg-[#C9C9C9] rounded-2xl overflow-hidden border border-gray-300/80 shadow-inner">
                 <div className="bg-[#525659] text-white px-4 py-2 flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2">
@@ -1862,7 +2191,6 @@ export default function LaporanTransaksi() {
                       orientation === 'Landscape' ? 'max-w-[780px]' : 'max-w-[680px]'
                     } bg-white shadow-xl overflow-hidden transition-transform duration-150`}
                   >
-                    {/* HALAMAN 1 */}
                     <div className={currentViewerPage === 1 ? 'block' : 'screen-only-single-page'}>
                       <ReportHeaderBanner
                         activePeriodText={activePeriodText}

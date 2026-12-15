@@ -6,6 +6,10 @@ const {
 } = require('../controllers/dashboardController');
 
 const {
+  getDashboardAnalytics
+} = require('../controllers/dashboardAnalyticsController');
+
+const {
   authenticate,
   authorize
 } = require('../middleware/authMiddleware');
@@ -16,6 +20,14 @@ router.get(
   authenticate,
   authorize('owner', 'kasir'),
   getDashboard
+);
+
+// Analitik khusus owner
+router.get(
+  '/analytics',
+  authenticate,
+  authorize('owner'),
+  getDashboardAnalytics
 );
 
 module.exports = router;

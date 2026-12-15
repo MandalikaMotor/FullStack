@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BarChart,
@@ -9,427 +9,877 @@ import {
   ResponsiveContainer,
   CartesianGrid,
   Cell,
+  AreaChart,
+  Area,
+  PieChart,
+  Pie,
+  ReferenceDot,
 } from 'recharts';
 import {
-  Wallet,
-  Receipt,
-  Wrench,
-  Box,
   ArrowRight,
-  CheckCircle2,
-  Clock,
   AlertTriangle,
+  CalendarRange,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
 } from 'lucide-react';
-import { getDashboard } from '../../services/dashboardService';
+import { getDashboardAnalytics } from '../../services/dashboardService';
 import { formatRupiah } from '../../utils/formatRupiah';
+import DashboardKasir from '../kasir/DashboardKasir';
 
-const PAYMENT_METHODS = [
-  {
-    key: 'qris',
-    metode: 'QRIS',
-    color: 'bg-[#8C0000]',
-  },
-  {
-    key: 'cash',
-    metode: 'Tunai',
-    color: 'bg-[#FFE100]',
-  },
-  {
-    key: 'virtual_account',
-    metode: 'Virtual Account',
-    color: 'bg-[#260000]',
-  },
+const MONTHS_ID = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
 ];
 
-const STATUS_LABELS = {
-  paid: 'Lunas',
-  pending: 'Menunggu',
-  cancelled: 'Dibatalkan',
-  failed: 'Gagal',
-};
+const MONTHS_FULL_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
 
-const STATUS_COLORS = {
-  Lunas: 'bg-green-100 text-green-700',
-  Menunggu: 'bg-amber-100 text-amber-800',
-  Dibatalkan: 'bg-red-100 text-red-700',
-  Gagal: 'bg-red-100 text-red-700',
-};
+const DAYS_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
-function ExactOmzetTooltip({ active, payload }) {
-  if (!active || !payload || !payload.length) return null;
+const AVAILABLE_YEARS = ['2026', '2025', '2024'];
 
-  const nominal = Number(payload[0].value) || 0;
+function formatJutaLabel(nominal) {
+  const jt = nominal / 1000000;
+  return `Rp ${jt.toFixed(1).replace('.', ',')} jt`;
+}
+
+function formatMonthIndo(ym) {
+  if (!ym) return 'Nov 2026';
+  const [yr, mo] = ym.split('-');
+  const idx = Number(mo) - 1;
+  return `${MONTHS_FULL_ID[idx] || mo} ${yr}`;
+}
+
+function formatDateIndo(iso) {
+  if (!iso) return '-';
+  const [yr, mo, dy] = iso.split('-');
+  const idx = Number(mo) - 1;
+  return `${Number(dy)} ${MONTHS_ID[idx] || mo} ${yr}`;
+}
+
+function useOutsideClose(ref, onClose) {
+  useEffect(() => {
+    const handler = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) {
+        onClose();
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [ref, onClose]);
+}
+
+/* 1. Custom Dropdown Tahun (selaras tema Mandalika Motor) */
+function YearDropdown({ value, onChange, prefix = '' }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  useOutsideClose(boxRef, () => setOpen(false));
 
   return (
-    <div className="px-3.5 py-2 rounded-xl bg-[#260000] text-[#FFE100] font-black text-xs sm:text-sm shadow-lg border border-[#8C0000]/50 whitespace-nowrap">
-      {formatRupiah(nominal)}
+    <div ref={boxRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="inline-flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg bg-white border border-[#260000]/15 hover:border-[#8C0000] text-xs font-extrabold text-[#260000] shadow-2xs transition cursor-pointer outline-none"
+      >
+        <span>{prefix ? `${prefix} ${value}` : value}</span>
+        <ChevronDown
+          size={14}
+          className={`text-[#8C0000] transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 mt-1.5 w-36 bg-white rounded-xl border border-[#260000]/15 shadow-lg p-1.5 z-40">
+          {AVAILABLE_YEARS.map((yr) => {
+            const active = yr === value;
+            return (
+              <button
+                key={yr}
+                type="button"
+                onClick={() => {
+                  onChange(yr);
+                  setOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center justify-between ${
+                  active
+                    ? 'bg-[#260000] text-[#FFE100]'
+                    : 'text-[#260000] hover:bg-[#F4F5F7]'
+                }`}
+              >
+                <span>{prefix ? `${prefix} ${yr}` : yr}</span>
+                {active && <span className="w-1.5 h-1.5 rounded-full bg-[#FFE100]" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* 2. Custom Dropdown Bulan (menggantikan popup biru browser pada image_5907cb) */
+function MonthPickerDropdown({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [selYear, selMonth] = (value || '2026-01').split('-');
+  const [viewYear, setViewYear] = useState(selYear || '2026');
+  const boxRef = useRef(null);
+
+  useOutsideClose(boxRef, () => setOpen(false));
+
+  useEffect(() => {
+    if (selYear) setViewYear(selYear);
+  }, [selYear]);
+
+  const handleSelectMonth = (monthIdx) => {
+    const mm = String(monthIdx + 1).padStart(2, '0');
+    onChange(`${viewYear}-${mm}`);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={boxRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg bg-white border text-xs font-extrabold text-[#260000] shadow-2xs transition cursor-pointer outline-none ${
+          open ? 'border-[#8C0000] ring-2 ring-[#FFE100]/60' : 'border-[#260000]/15 hover:border-[#8C0000]'
+        }`}
+      >
+        <span>{formatMonthIndo(value)}</span>
+        <Calendar size={14} className="text-[#8C0000]" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-64 bg-white rounded-xl border border-[#260000]/15 shadow-lg p-3 z-40">
+          {/* Header Navigasi Tahun */}
+          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#F4F5F7] mb-2.5">
+            <button
+              type="button"
+              onClick={() => setViewYear((y) => String(Math.max(2024, Number(y) - 1)))}
+              disabled={Number(viewYear) <= 2024}
+              className="p-1 rounded-md text-[#260000] hover:bg-white disabled:opacity-35 cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-xs font-extrabold text-[#260000] tabular-nums">
+              {viewYear}
+            </span>
+            <button
+              type="button"
+              onClick={() => setViewYear((y) => String(Math.min(2026, Number(y) + 1)))}
+              disabled={Number(viewYear) >= 2026}
+              className="p-1 rounded-md text-[#260000] hover:bg-white disabled:opacity-35 cursor-pointer"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {/* Grid 12 Bulan */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {MONTHS_ID.map((mName, idx) => {
+              const mm = String(idx + 1).padStart(2, '0');
+              const isSelected = viewYear === selYear && mm === selMonth;
+              const isCurrentDec2026 = viewYear === '2026' && mm === '12';
+
+              return (
+                <button
+                  key={mName}
+                  type="button"
+                  onClick={() => handleSelectMonth(idx)}
+                  className={`py-2 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#8C0000] text-[#FFE100] shadow-2xs'
+                      : isCurrentDec2026
+                      ? 'border border-[#260000]/30 text-[#260000] hover:bg-[#F4F5F7]'
+                      : 'text-[#260000] hover:bg-[#F4F5F7]'
+                  }`}
+                >
+                  {mName}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Footer Cepat */}
+          <div className="flex items-center justify-between pt-2.5 mt-2.5 border-t border-[#260000]/10 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-01');
+                setOpen(false);
+              }}
+              className="text-[#260000]/65 hover:text-[#8C0000] cursor-pointer"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-12');
+                setOpen(false);
+              }}
+              className="text-[#8C0000] hover:underline cursor-pointer"
+            >
+              Bulan ini (Des 2026)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* 3. Custom Dropdown Tanggal (selaras tema Mandalika Motor) */
+function DatePickerDropdown({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const parsed = useMemo(() => {
+    const [y, m, d] = (value || '2026-11-01').split('-').map(Number);
+    return { year: y || 2026, month: (m || 11) - 1, day: d || 1 };
+  }, [value]);
+
+  const [viewYear, setViewYear] = useState(parsed.year);
+  const [viewMonth, setViewMonth] = useState(parsed.month);
+  const boxRef = useRef(null);
+
+  useOutsideClose(boxRef, () => setOpen(false));
+
+  useEffect(() => {
+    setViewYear(parsed.year);
+    setViewMonth(parsed.month);
+  }, [parsed.year, parsed.month]);
+
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
+
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handlePickDay = (dayNum) => {
+    const mm = String(viewMonth + 1).padStart(2, '0');
+    const dd = String(dayNum).padStart(2, '0');
+    onChange(`${viewYear}-${mm}-${dd}`);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={boxRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-lg bg-white border text-xs font-extrabold text-[#260000] shadow-2xs transition cursor-pointer outline-none ${
+          open ? 'border-[#8C0000] ring-2 ring-[#FFE100]/60' : 'border-[#260000]/15 hover:border-[#8C0000]'
+        }`}
+      >
+        <span>{formatDateIndo(value)}</span>
+        <Calendar size={14} className="text-[#8C0000]" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-68 bg-white rounded-xl border border-[#260000]/15 shadow-lg p-3 z-40">
+          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#F4F5F7] mb-2">
+            <button
+              type="button"
+              onClick={handlePrevMonth}
+              className="p-1 rounded-md text-[#260000] hover:bg-white cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-xs font-extrabold text-[#260000]">
+              {MONTHS_FULL_ID[viewMonth]} {viewYear}
+            </span>
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              className="p-1 rounded-md text-[#260000] hover:bg-white cursor-pointer"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#260000]/55 mb-1">
+            {DAYS_SHORT_ID.map((d) => (
+              <span key={d}>{d}</span>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {Array.from({ length: firstWeekday }).map((_, idx) => (
+              <span key={`empty-${idx}`} />
+            ))}
+            {Array.from({ length: daysInMonth }).map((_, idx) => {
+              const dayNum = idx + 1;
+              const isSelected =
+                parsed.year === viewYear &&
+                parsed.month === viewMonth &&
+                parsed.day === dayNum;
+
+              return (
+                <button
+                  key={dayNum}
+                  type="button"
+                  onClick={() => handlePickDay(dayNum)}
+                  className={`py-1.5 rounded-lg text-xs font-extrabold tabular-nums transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#8C0000] text-[#FFE100]'
+                      : 'text-[#260000] hover:bg-[#F4F5F7]'
+                  }`}
+                >
+                  {dayNum}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between pt-2 mt-2 border-t border-[#260000]/10 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-11-01');
+                setOpen(false);
+              }}
+              className="text-[#260000]/65 hover:text-[#8C0000] cursor-pointer"
+            >
+              Awal Bulan
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange('2026-12-15');
+                setOpen(false);
+              }}
+              className="text-[#8C0000] hover:underline cursor-pointer"
+            >
+              Hari ini
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function JutaTooltip({ active, payload, label, suffix = ' jt' }) {
+  if (!active || !payload || !payload.length) return null;
+  const val = Number(payload[0].value) || 0;
+
+  return (
+    <div className="px-3 py-1.5 rounded-lg bg-[#260000] text-[#FFE100] font-extrabold text-xs shadow-lg border border-[#8C0000]/50 whitespace-nowrap tabular-nums">
+      {label ? `${label}: ` : ''}
+      {val}
+      {suffix}
     </div>
   );
 }
 
 export default function DashboardOwner() {
-  const user = JSON.parse(localStorage.getItem('user')) || {
-    role: 'kasir',
-  };
+  const currentUser = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user')) || { role: 'owner' };
+    } catch {
+      return { role: 'owner' };
+    }
+  })();
 
-  const isOwner = user.role === 'owner';
+  const [period, setPeriod] = useState('Bulan'); // 'Hari' | 'Minggu' | 'Bulan' | 'Tahun' | 'Rentang'
+  const [selectedYear, setSelectedYear] = useState('2026');
+
+  const [rangeScope, setRangeScope] = useState('Bulan'); // 'Tanggal' | 'Bulan' | 'Tahun'
+  const [rangeDateFrom, setRangeDateFrom] = useState('2026-11-01');
+  const [rangeDateTo, setRangeDateTo] = useState('2026-11-30');
+  const [rangeMonthFrom, setRangeMonthFrom] = useState('2026-01');
+  const [rangeMonthTo, setRangeMonthTo] = useState('2026-12');
+  const [rangeYearFrom, setRangeYearFrom] = useState('2024');
+  const [rangeYearTo, setRangeYearTo] = useState('2026');
 
   const [activeCard, setActiveCard] = useState('pendapatan');
-  const [trxStatusFilter, setTrxStatusFilter] = useState('Semua');
-
-  const [dashboard, setDashboard] = useState(null);
+  const [methodFilter, setMethodFilter] = useState('Semua');
+  const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
+
+  const dateRange = useMemo(() => {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    const shiftDate = (value, days) => {
+      const date = new Date(`${value}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+
+    const lastDayOfMonth = (value) => {
+      const [year, month] = value.split('-').map(Number);
+      return new Date(Date.UTC(year, month, 0))
+        .toISOString().slice(0, 10);
+    };
+
+    if (period === 'Hari') {
+      return {
+        startDate: today,
+        endDate: today,
+        groupBy: 'hour',
+      };
+    }
+
+    if (period === 'Minggu') {
+      return {
+        startDate: shiftDate(today, -6),
+        endDate: today,
+        groupBy: 'day',
+      };
+    }
+
+    if (period === 'Bulan') {
+      return {
+        startDate: `${today.slice(0, 7)}-01`,
+        endDate: today,
+        groupBy: 'day',
+      };
+    }
+
+    if (period === 'Tahun') {
+      return {
+        startDate: `${selectedYear}-01-01`,
+        endDate: `${selectedYear}-12-31`,
+        groupBy: 'month',
+      };
+    }
+
+    if (rangeScope === 'Tanggal') {
+      return {
+        startDate: rangeDateFrom,
+        endDate: rangeDateTo,
+        groupBy: 'day',
+      };
+    }
+
+    if (rangeScope === 'Bulan') {
+      return {
+        startDate: `${rangeMonthFrom}-01`,
+        endDate: lastDayOfMonth(rangeMonthTo),
+        groupBy: 'month',
+      };
+    }
+
+    return {
+      startDate: `${rangeYearFrom}-01-01`,
+      endDate: `${rangeYearTo}-12-31`,
+      groupBy: 'year',
+    };
+  }, [
+    period,
+    selectedYear,
+    rangeScope,
+    rangeDateFrom,
+    rangeDateTo,
+    rangeMonthFrom,
+    rangeMonthTo,
+    rangeYearFrom,
+    rangeYearTo,
+  ]);
 
   useEffect(() => {
+    if (currentUser.role !== 'owner') return;
+
     let active = true;
 
-    const loadDashboard = async () => {
+    const loadAnalytics = async () => {
+      setLoading(true);
+      setError('');
+      setAnalytics(null);
+
       try {
-        setLoading(true);
-        setError('');
-
-        const data = await getDashboard();
-
-        if (!data || !data.summary) {
-          throw new Error('Data dashboard tidak valid');
+        if (dateRange.startDate > dateRange.endDate) {
+          throw new Error('Tanggal awal melebihi tanggal akhir.');
         }
 
-        if (active) {
-          setDashboard(data);
-        }
+        const data = await getDashboardAnalytics(dateRange);
+
+        if (active) setAnalytics(data);
       } catch (err) {
         if (active) {
-          setDashboard(null);
-
           setError(
             err.response?.data?.message ||
-              err.message ||
-              'Gagal mengambil data dashboard'
+            err.message ||
+            'Gagal memuat dashboard'
           );
         }
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     };
 
-    loadDashboard();
+    loadAnalytics();
 
     return () => {
       active = false;
     };
-  }, [reloadKey]);
+  }, [dateRange, currentUser.role]);
 
-  const summary = dashboard?.summary || {};
-  const todayStatus = dashboard?.today_status || {};
+  const currentPeriod = useMemo(() => {
+    const summary = analytics?.summary || {};
+    const revenue = Number(summary.total_revenue || 0);
+    const count = Number(summary.total_transactions || 0);
 
-  const paidStatus = todayStatus.paid || {};
-  const pendingStatus = todayStatus.pending || {};
-  const cancelledStatus = todayStatus.cancelled || {};
-  const failedStatus = todayStatus.failed || {};
+    const trend = (analytics?.revenue_trend || []).map(row => ({
+      label: row.label,
+      nilai: Number(row.revenue) / 1000000,
+    }));
 
-  const lowStockItems = (dashboard?.low_stock || []).map(
-    (item) => ({
-      ...item,
-      stok: Number(item.stokTersedia ?? item.stok),
-      minStok: Number(item.minStok),
-    })
-  );
-
-  const hasLowStock = lowStockItems.length > 0;
-
-  const hourlyRows = dashboard?.hourly_revenue || [];
-
-  const hourNumbers = hourlyRows
-    .map((item) => Number(item.hour))
-    .filter(
-      (hour) =>
-        Number.isInteger(hour) &&
-        hour >= 0 &&
-        hour <= 23
+    const peak = trend.reduce(
+      (best, row) => row.nilai > best.nilai ? row : best,
+      { label: '-', nilai: 0 }
     );
 
-  const firstHour = Math.min(8, ...hourNumbers);
-  const lastHour = Math.max(15, ...hourNumbers);
+    const methods = [
+      { key: 'cash', nama: 'Tunai', fill: '#8C0000' },
+      { key: 'qris', nama: 'QRIS', fill: '#FFE100' },
+      { key: 'virtual_account', nama: 'Transfer', fill: '#260000' },
+    ].map(method => {
+      const row = (analytics?.payment_methods || [])
+        .find(item => item.payment_method === method.key);
 
-  const hourlyData = Array.from(
-    { length: lastHour - firstHour + 1 },
-    (_, index) => {
-      const hour = firstHour + index;
-
-      const row = hourlyRows.find(
-        (item) => Number(item.hour) === hour
-      );
+      const nominal = Number(row?.revenue || 0);
 
       return {
-        jam: `${String(hour).padStart(2, '0')}.00`,
-        omzet: Number(row?.total_revenue || 0),
+        ...method,
+        nominal,
+        persen: revenue > 0
+          ? Math.round(nominal / revenue * 100)
+          : 0,
       };
-    }
-  );
+    });
 
-  const paymentRows = dashboard?.today_payment_methods || [];
+    const colors = [
+      '#8C0000', '#4A0000', '#FFE100',
+      '#260000', '#B45309',
+    ];
 
-  const paymentSummary = PAYMENT_METHODS.map((method) => {
-    const row = paymentRows.find(
-      (item) => item.payment_method === method.key
+    const busyHours = (analytics?.busy_hours || []).map(row => ({
+      jam: row.hour,
+      jumlah: Number(row.total_transactions),
+    }));
+
+    const peakHour = busyHours.reduce(
+      (best, row) => row.jumlah > best.jumlah ? row : best,
+      { jam: '-', jumlah: 0 }
     );
 
     return {
-      ...method,
-      jumlahTrx: Number(row?.total_transactions || 0),
-      nominal: Number(row?.total_revenue || 0),
+      periodeLabel: loading
+        ? 'Memuat data dashboard...'
+        : error
+        ? error
+        : `Periode: ${dateRange.startDate} s/d ${dateRange.endDate}`,
+
+      totalPendapatan: revenue,
+      totalPendapatanShort: formatRupiah(revenue),
+      deltaPendapatan: 'Pendapatan tercatat lunas',
+
+      jumlahTransaksi: `${count.toLocaleString('id-ID')} Nota`,
+      deltaTransaksi: 'Transaksi lunas',
+      rataNilaiNota: formatRupiah(
+        Math.round(Number(summary.average_transaction || 0))
+      ),
+
+      trenPendapatan: trend,
+      peakPoint: peak,
+      peakLabel: trend.length
+        ? `Puncak ${peak.label}: ${formatRupiah(peak.nilai * 1000000)}`
+        : 'Belum ada data',
+
+      metodeDonut: methods,
+
+      topSpareparts: (analytics?.top_spareparts || []).map(row => ({
+        nama: row.name,
+        terjual: Number(row.quantity),
+      })),
+
+      kategoriPendapatan: (analytics?.category_revenue || []).map((row, index) => ({
+        kategori: row.category,
+        nilai: Number(row.revenue) / 1000000,
+        fill: colors[index % colors.length],
+      })),
+
+      jamRamai: busyHours.map(row => ({
+        ...row,
+        isPeak: row.jam === peakHour.jam,
+      })),
+
+      peakJamLabel: busyHours.length
+        ? `Puncak ${peakHour.jam}.00: ${peakHour.jumlah} nota`
+        : 'Belum ada data',
     };
-  });
+  }, [analytics, loading, error, dateRange]);
 
-  const totalNominalMetode = paymentSummary.reduce(
-    (total, item) => total + item.nominal,
-    0
+  const displayLowStockRows = analytics?.low_stock || [];
+  const lowStockCount = displayLowStockRows.length;
+  const hasLowStock = lowStockCount > 0;
+
+  const totalNominalMetode = currentPeriod.metodeDonut.reduce(
+    (sum, row) => sum + row.nominal, 0
   );
 
-  const totalPaymentTransactions = paymentSummary.reduce(
-    (total, item) => total + item.jumlahTrx,
-    0
+  const maxSparepartSold = Math.max(
+    1,
+    ...currentPeriod.topSpareparts.map(row => row.terjual)
   );
 
-  const recentTransactions = (
-    dashboard?.today_transactions || []
-  ).map((trx) => ({
-    id: trx.id,
+  const numericTrxCount = Number(
+    analytics?.summary?.total_transactions || 0
+  );
 
-    nota:
-      trx.original_invoice_number ||
-      trx.invoice_number,
-
-    pelanggan:
-      [trx.customer_name, trx.motorcycle]
-        .filter(Boolean)
-        .join(' · ') || 'Pelanggan Umum',
-
-    metode:
-      PAYMENT_METHODS.find(
-        (item) => item.key === trx.payment_method
-      )?.metode || trx.payment_method,
-
-    total: Number(trx.total_amount || 0),
-
-    status:
-      STATUS_LABELS[trx.payment_status] ||
-      trx.payment_status,
+  const recentTransactions = (analytics?.recent_transactions || []).map(row => ({
+    nota: row.invoice_number,
+    waktu: row.source === 'pos'
+      ? new Date(row.created_at).toLocaleTimeString('id-ID', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '-',
+    kasir: row.cashier_name || '-',
+    pelanggan: row.customer_name || 'Pelanggan Umum',
+    metode: ({
+      cash: 'Tunai',
+      qris: 'QRIS',
+      virtual_account: 'Transfer',
+    })[row.payment_method] || row.payment_method,
+    total: Number(row.total_amount),
+    status: ({
+      paid: 'Berhasil',
+      pending: 'Menunggu',
+      failed: 'Gagal',
+      cancelled: 'Dibatalkan',
+    })[row.payment_status] || row.payment_status,
   }));
 
-  const displayedTransactions = recentTransactions.filter(
-    (trx) =>
-      trxStatusFilter === 'Semua' ||
-      trx.status === trxStatusFilter
-  );
-
-  const serviceQueue = dashboard?.service_queue || {
-    available: false,
-    items: [],
-  };
-
-  const activeServices = serviceQueue.items || [];
-
-  const growth = summary.revenue_growth;
-
-  const growthLabel =
-    growth === null || growth === undefined
-      ? 'Belum ada pembanding kemarin'
-      : `${growth >= 0 ? '+' : ''}${growth}% dari kemarin`;
-
-  const growthPositive =
-    growth !== null &&
-    growth !== undefined &&
-    growth >= 0;
+  if (currentUser.role !== 'owner') {
+    return <DashboardKasir />;
+  }
 
   const kpiCards = [
     {
       id: 'pendapatan',
-      title: 'Pendapatan Hari Ini',
-      value: formatRupiah(
-        Number(summary.today_revenue || 0)
-      ),
-      subtitle: growthLabel,
-      subtitleColorActive: growthPositive
-        ? 'text-green-300'
-        : 'text-gray-200',
-      subtitleColorInactive: growthPositive
-        ? 'text-green-600'
-        : 'text-gray-400',
-      icon: Wallet,
+      title:
+        period === 'Hari'
+          ? 'Pendapatan Hari Ini'
+          : period === 'Tahun'
+          ? `Pendapatan Tahun ${selectedYear}`
+          : 'Total Pendapatan',
+      value:
+        period === 'Hari'
+          ? formatRupiah(currentPeriod.totalPendapatan)
+          : currentPeriod.totalPendapatanShort,
+      subtitle: currentPeriod.deltaPendapatan,
       isAlert: false,
     },
     {
       id: 'transaksi',
       title: 'Total Transaksi',
-      value: String(
-        summary.today_total_transactions || 0
-      ),
-      subtitle: `${
-        summary.today_pending_transactions || 0
-      } menunggu pembayaran`,
-      subtitleColorActive: 'text-gray-200',
-      subtitleColorInactive: 'text-gray-400',
-      icon: Receipt,
-      isAlert: false,
-    },
-    {
-      id: 'servis',
-      title: 'Servis Berjalan',
-      value: serviceQueue.available
-        ? String(activeServices.length)
-        : '—',
-      subtitle: serviceQueue.available
-        ? 'Status pengerjaan mekanik'
-        : 'Data belum tersedia',
-      subtitleColorActive: 'text-gray-200',
-      subtitleColorInactive: 'text-gray-400',
-      icon: Wrench,
+      value: currentPeriod.jumlahTransaksi,
+      subtitle: `${currentPeriod.deltaTransaksi} · Rata-rata ${currentPeriod.rataNilaiNota}`,
       isAlert: false,
     },
     {
       id: 'stok',
       title: 'Stok Menipis',
-      value: `${lowStockItems.length} item`,
-      subtitle: hasLowStock
-        ? 'Perlu segera restok!'
-        : 'Semua stok aman',
-      subtitleColorActive: 'text-[#FFE100]',
-      subtitleColorInactive: hasLowStock
-        ? 'text-red-600'
-        : 'text-green-600',
-      icon: Box,
+      value: `${lowStockCount} item`,
+      subtitle: loading ? 'Memuat stok...' : error ? 'Stok belum tersedia' : hasLowStock ? 'Perlu segera restok!' : 'Stok aman',
       isAlert: hasLowStock,
     },
   ];
 
-  if (loading) {
-    return (
-      <div className="p-8 bg-white rounded-3xl border border-gray-100 text-center">
-        <p className="font-bold text-[#8C0000]">
-          Memuat data dashboard...
-        </p>
-      </div>
-    );
-  }
+  const displayedTransactions = recentTransactions.filter((t) => {
+    if (methodFilter === 'Semua') return true;
+    if (methodFilter === 'VA') return t.metode === 'Transfer';
+    return t.metode === methodFilter;
+  });
 
-  if (error || !dashboard) {
-    return (
-      <div className="p-8 bg-red-50 rounded-3xl border border-red-100 text-center space-y-3">
-        <AlertTriangle
-          size={28}
-          className="mx-auto text-red-600"
-        />
-
-        <p className="font-bold text-red-700">
-          {error || 'Data dashboard belum tersedia'}
-        </p>
-
-        <button
-          type="button"
-          onClick={() => setReloadKey((key) => key + 1)}
-          className="px-5 py-2 rounded-full bg-[#8C0000] text-white text-xs font-bold"
-        >
-          Coba Lagi
-        </button>
-      </div>
-    );
-  }
+  const handleSelectCard = (cardId) => {
+    setActiveCard(cardId);
+    if (cardId === 'transaksi') {
+      setMethodFilter('Semua');
+      document
+        .getElementById('section-transaksi-terbaru')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (cardId === 'stok') {
+      document
+        .getElementById('section-stok-menipis')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-extrabold text-[#260000]">
-          Main Dashboard
-        </h2>
+    <div className="space-y-5">
+      {/* HEADER HALAMAN + FILTER PERIODE */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-[#260000]">Main Dashboard</h2>
+          <p className="text-xs text-[#260000]/65 mt-0.5">
+            {currentPeriod.periodeLabel} · Klik kartu di bawah untuk memfokuskan bagian terkait
+          </p>
+        </div>
 
-        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-          Klik salah satu kartu ringkasan di bawah untuk
-          melihat rincian detailnya
-        </p>
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          <div className="inline-flex items-center p-1 rounded-lg bg-white border border-[#260000]/15 shadow-2xs">
+            {['Hari', 'Minggu', 'Bulan', 'Tahun', 'Rentang'].map((p) => {
+              const active = period === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPeriod(p)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer outline-none ${
+                    active
+                      ? 'bg-[#260000] text-[#FFE100]'
+                      : 'text-[#260000] hover:bg-[#F4F5F7]'
+                  }`}
+                >
+                  {p}
+                </button>
+              );
+            })}
+          </div>
+
+          {period === 'Tahun' && (
+            <YearDropdown
+              value={selectedYear}
+              onChange={setSelectedYear}
+              prefix="Tahun"
+            />
+          )}
+        </div>
       </div>
 
-      {/* KARTU KPI INTERAKTIF */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* KONTROL RENTANG: CUSTOM DROPDOWN SELARAS TEMA */}
+      {period === 'Rentang' && (
+        <div className="bg-white p-4 rounded-xl border border-[#260000]/15 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#260000] mr-1">
+              <CalendarRange size={14} className="text-[#8C0000]" />
+              <span>Rentang berdasarkan:</span>
+            </span>
+            {['Tanggal', 'Bulan', 'Tahun'].map((sc) => (
+              <button
+                key={sc}
+                type="button"
+                onClick={() => setRangeScope(sc)}
+                className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer outline-none ${
+                  rangeScope === sc
+                    ? 'bg-[#8C0000] text-[#FFE100]'
+                    : 'bg-[#F4F5F7] text-[#260000] hover:bg-[#FFE100]/30'
+                }`}
+              >
+                {sc}
+              </button>
+            ))}
+          </div>
+
+          {rangeScope === 'Tanggal' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#260000]/65">Dari</span>
+              <DatePickerDropdown value={rangeDateFrom} onChange={setRangeDateFrom} />
+              <span className="font-semibold text-[#260000]/65">Sampai</span>
+              <DatePickerDropdown value={rangeDateTo} onChange={setRangeDateTo} />
+            </div>
+          )}
+
+          {rangeScope === 'Bulan' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#260000]/65">Dari Bulan</span>
+              <MonthPickerDropdown value={rangeMonthFrom} onChange={setRangeMonthFrom} />
+              <span className="font-semibold text-[#260000]/65">Sampai Bulan</span>
+              <MonthPickerDropdown value={rangeMonthTo} onChange={setRangeMonthTo} />
+            </div>
+          )}
+
+          {rangeScope === 'Tahun' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-[#260000]/65">Dari Tahun</span>
+              <YearDropdown value={rangeYearFrom} onChange={setRangeYearFrom} />
+              <span className="font-semibold text-[#260000]/65">Sampai Tahun</span>
+              <YearDropdown value={rangeYearTo} onChange={setRangeYearTo} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* BARIS 1: 3 KARTU KPI INTERAKTIF */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {kpiCards.map((card) => {
-          const Icon = card.icon;
           const isSelected = activeCard === card.id;
 
           return (
             <button
               key={card.id}
               type="button"
-              onClick={() => {
-                setActiveCard(card.id);
-
-                if (card.id === 'transaksi') {
-                  setTrxStatusFilter('Semua');
-                }
-              }}
-              className={`relative text-left p-5 rounded-3xl transition-all duration-200 cursor-pointer border ${
+              onClick={() => handleSelectCard(card.id)}
+              className={`relative text-left p-5 rounded-xl transition-all duration-150 cursor-pointer border outline-none ${
                 isSelected
-                  ? 'bg-[#8C0000] text-white border-[#8C0000] shadow-md -translate-y-0.5'
+                  ? 'bg-[#8C0000] text-white border-[#8C0000] shadow-xs'
                   : card.isAlert
-                  ? 'bg-red-50/90 text-[#260000] border-red-400 ring-2 ring-red-400/50 shadow-md hover:bg-red-100/70'
-                  : 'bg-white text-[#260000] border-gray-100 shadow-sm hover:border-[#8C0000]/40 hover:shadow'
+                  ? 'bg-[#FFE100]/20 text-[#260000] border-[#8C0000]/45 hover:border-[#8C0000]'
+                  : 'bg-white text-[#260000] border-[#260000]/12 shadow-2xs hover:border-[#8C0000]/45'
               }`}
             >
               {card.isAlert && (
-                <span className="absolute top-4 right-4 flex h-3.5 w-3.5">
+                <span className="absolute top-4 right-4 flex h-3 w-3">
                   <span
                     className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-80 ${
-                      isSelected
-                        ? 'bg-[#FFE100]'
-                        : 'bg-red-600'
+                      isSelected ? 'bg-[#FFE100]' : 'bg-[#8C0000]'
                     }`}
                   />
-
                   <span
-                    className={`relative inline-flex rounded-full h-3.5 w-3.5 ${
-                      isSelected
-                        ? 'bg-[#FFE100]'
-                        : 'bg-red-600'
+                    className={`relative inline-flex rounded-full h-3 w-3 ${
+                      isSelected ? 'bg-[#FFE100]' : 'bg-[#8C0000]'
                     }`}
                   />
                 </span>
               )}
 
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-                    isSelected
-                      ? 'bg-[#FFE100] text-[#8C0000]'
-                      : card.isAlert
-                      ? 'bg-red-600 text-white animate-pulse'
-                      : 'bg-[#FFE100] text-[#260000]'
-                  }`}
-                >
-                  <Icon size={16} />
-                </div>
-
-                <span
-                  className={`text-xs font-bold ${
-                    isSelected
-                      ? 'text-gray-200'
-                      : card.isAlert
-                      ? 'text-red-800'
-                      : 'text-gray-500'
-                  }`}
-                >
-                  {card.title}
-                </span>
-              </div>
+              <p
+                className={`text-xs font-bold ${
+                  isSelected
+                    ? 'text-white/85'
+                    : card.isAlert
+                    ? 'text-[#8C0000]'
+                    : 'text-[#260000]/65'
+                }`}
+              >
+                {card.title}
+              </p>
 
               <p
-                className={`text-2xl font-black mt-3 ${
+                className={`text-2xl font-extrabold mt-2 tabular-nums ${
                   isSelected
                     ? 'text-[#FFE100]'
                     : card.isAlert
-                    ? 'text-red-700'
+                    ? 'text-[#8C0000]'
                     : 'text-[#260000]'
                 }`}
               >
@@ -437,12 +887,14 @@ export default function DashboardOwner() {
               </p>
 
               <p
-                className={`text-[11px] mt-1 font-extrabold ${
+                className={`text-[11px] mt-1 font-bold ${
                   card.isAlert ? 'animate-pulse' : ''
                 } ${
                   isSelected
-                    ? card.subtitleColorActive
-                    : card.subtitleColorInactive
+                    ? 'text-[#FFE100]'
+                    : card.isAlert
+                    ? 'text-[#8C0000]'
+                    : 'text-[#260000]/65'
                 }`}
               >
                 {card.subtitle}
@@ -452,586 +904,421 @@ export default function DashboardOwner() {
         })}
       </div>
 
-      {/* PENDAPATAN HARI INI */}
-      {activeCard === 'pendapatan' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100">
-            <div className="flex items-center justify-between mb-1">
-              <h3 className="font-extrabold text-[#260000] text-base">
-                Pendapatan per Jam
-              </h3>
-
-              <span className="px-3 py-1 rounded-full bg-[#F5F1F1] text-[#8C0000] text-xs font-bold">
-                Hari ini
-              </span>
+      {/* BARIS 2: TREN PENDAPATAN & METODE PEMBAYARAN */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div
+          className={`lg:col-span-8 bg-white rounded-xl border shadow-2xs overflow-hidden transition ${
+            activeCard === 'pendapatan'
+              ? 'border-[#8C0000]/40'
+              : 'border-[#260000]/12'
+          }`}
+        >
+          <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-[#260000] text-sm">Tren Pendapatan</h3>
+              <p className="text-[11px] text-[#260000]/60">dalam juta rupiah</p>
             </div>
+            <span className="px-3 py-1 rounded-full bg-[#260000] text-[#FFE100] text-[11px] font-extrabold tabular-nums">
+              {currentPeriod.peakLabel}
+            </span>
+          </div>
 
-            <p className="text-xs text-gray-400 mb-4">
-              Dalam rupiah · WIB · Transaksi POS
-            </p>
-
-            <div className="h-64 w-full">
-              <ResponsiveContainer
-                width="100%"
-                height="100%"
+          <div className="p-5 h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={currentPeriod.trenPendapatan}
+                margin={{ top: 14, right: 12, left: -12, bottom: 0 }}
               >
-                <BarChart data={hourlyData}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke="#f3f4f6"
-                  />
+                <defs>
+                  <linearGradient id="mandalikaTrendFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#8C0000" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="#8C0000" stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip content={<JutaTooltip suffix=" jt" />} />
+                <Area
+                  type="monotone"
+                  dataKey="nilai"
+                  stroke="#8C0000"
+                  strokeWidth={2.5}
+                  fill="url(#mandalikaTrendFill)"
+                />
+                <ReferenceDot
+                  x={currentPeriod.peakPoint.label}
+                  y={currentPeriod.peakPoint.nilai}
+                  r={5}
+                  fill="#FFE100"
+                  stroke="#260000"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
 
-                  <XAxis
-                    dataKey="jam"
-                    tick={{ fontSize: 12 }}
-                  />
+        <div
+          className={`lg:col-span-4 bg-white rounded-xl border shadow-2xs flex flex-col justify-between overflow-hidden transition ${
+            activeCard === 'transaksi'
+              ? 'border-[#8C0000]/50 ring-2 ring-[#FFE100]/60'
+              : 'border-[#260000]/12'
+          }`}
+        >
+          <div className="px-5 py-3.5 border-b border-[#260000]/10">
+            <h3 className="font-bold text-[#260000] text-sm">Metode Pembayaran</h3>
+            <p className="text-[11px] text-[#260000]/60">proporsi nilai transaksi</p>
+          </div>
 
-                  <YAxis
-                    tick={{ fontSize: 11 }}
-                    tickFormatter={(value) =>
-                      value >= 1000000
-                        ? `${(value / 1000000).toFixed(1)}jt`
-                        : `${Math.round(value / 1000)}rb`
-                    }
-                  />
-
-                  <Tooltip
-                    content={<ExactOmzetTooltip />}
-                    cursor={{
-                      fill: '#8C0000',
-                      fillOpacity: 0.08,
-                      radius: 10,
-                    }}
-                  />
-
-                  <Bar
-                    dataKey="omzet"
-                    radius={[8, 8, 0, 0]}
+          <div className="p-5 flex items-center justify-between gap-3 flex-1">
+            <div className="relative w-36 h-36 shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={currentPeriod.metodeDonut}
+                    dataKey="persen"
+                    nameKey="nama"
+                    innerRadius={42}
+                    outerRadius={62}
+                    stroke="none"
+                    paddingAngle={1}
                   >
-                    {hourlyData.map((_, index) => (
-                      <Cell
-                        key={index}
-                        fill={
-                          index === hourlyData.length - 1
-                            ? '#FFE100'
-                            : '#8C0000'
-                        }
-                      />
+                    {currentPeriod.metodeDonut.map((entry) => (
+                      <Cell key={entry.nama} fill={entry.fill} />
                     ))}
-                  </Bar>
-                </BarChart>
+                  </Pie>
+                </PieChart>
               </ResponsiveContainer>
-            </div>
-
-            {hourlyRows.length === 0 && (
-              <p className="text-xs text-gray-400 text-center mt-2">
-                Belum ada pembayaran POS hari ini.
-              </p>
-            )}
-          </div>
-
-          <div className="lg:col-span-5 bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 flex flex-col justify-between">
-            <div>
-              <h3 className="font-extrabold text-[#260000] text-base">
-                Metode Pembayaran
-              </h3>
-
-              <p className="text-xs text-gray-400 mt-0.5">
-                Rincian nominal & jumlah dari{' '}
-                {totalPaymentTransactions} pembayaran
-                lunas hari ini
-              </p>
-
-              <div className="mt-5 space-y-4">
-                {paymentSummary.map((item) => {
-                  const widthPct =
-                    totalNominalMetode > 0
-                      ? Math.round(
-                          (item.nominal /
-                            totalNominalMetode) *
-                            100
-                        )
-                      : 0;
-
-                  return (
-                    <div
-                      key={item.metode}
-                      className="space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between text-xs sm:text-sm">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full ${item.color}`}
-                          />
-
-                          <span className="font-bold text-[#260000]">
-                            {item.metode}
-                          </span>
-
-                          <span className="text-xs text-gray-400">
-                            ({item.jumlahTrx} trx)
-                          </span>
-                        </div>
-
-                        <span className="font-extrabold text-[#8C0000]">
-                          {formatRupiah(item.nominal)}
-                        </span>
-                      </div>
-
-                      <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div
-                          style={{
-                            width: `${widthPct}%`,
-                          }}
-                          className={`h-full rounded-full ${item.color}`}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-lg font-extrabold text-[#260000] leading-none tabular-nums">
+                  {numericTrxCount.toLocaleString('id-ID')}
+                </span>
+                <span className="text-[10px] text-[#260000]/60 mt-1">transaksi</span>
               </div>
             </div>
 
-            <div className="mt-6 pt-3 border-t border-gray-100 flex items-center justify-between text-xs sm:text-sm">
-              <span className="text-gray-500 font-semibold">
-                Total Tercatat Lunas
-              </span>
-
-              <span className="font-black text-[#260000]">
-                {formatRupiah(totalNominalMetode)}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TOTAL TRANSAKSI */}
-      {activeCard === 'transaksi' && (
-        <div className="space-y-6">
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-extrabold text-[#260000] text-base">
-                  Rincian Status Transaksi Hari Ini (
-                  {summary.today_total_transactions || 0}{' '}
-                  Nota)
-                </h3>
-
-                <p className="text-xs text-gray-400">
-                  Filter daftar transaksi di bawah
-                  berdasarkan status pembayaran
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  'Semua',
-                  'Lunas',
-                  'Menunggu',
-                  'Dibatalkan',
-                  'Gagal',
-                ].map((status) => (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() =>
-                      setTrxStatusFilter(status)
-                    }
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-                      trxStatusFilter === status
-                        ? 'bg-[#260000] text-[#FFE100]'
-                        : 'bg-[#F5F1F1] text-[#260000] hover:bg-gray-200'
-                    }`}
-                  >
-                    {status}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-4 rounded-2xl bg-green-50 border border-green-100">
-                <p className="text-xs font-bold text-green-800">
-                  Transaksi Lunas
-                </p>
-
-                <p className="text-xl font-black text-green-700 mt-1">
-                  {paidStatus.total_transactions || 0} Nota
-                </p>
-
-                <p className="text-[11px] text-green-700 mt-0.5">
-                  {formatRupiah(
-                    Number(paidStatus.total_amount || 0)
-                  )}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-100">
-                <p className="text-xs font-bold text-amber-800">
-                  Menunggu Pembayaran
-                </p>
-
-                <p className="text-xl font-black text-amber-700 mt-1">
-                  {pendingStatus.total_transactions || 0}{' '}
-                  Nota
-                </p>
-
-                <p className="text-[11px] text-amber-700 mt-0.5">
-                  {formatRupiah(
-                    Number(
-                      pendingStatus.total_amount || 0
-                    )
-                  )}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-red-50 border border-red-100">
-                <p className="text-xs font-bold text-red-800">
-                  Dibatalkan / Gagal
-                </p>
-
-                <p className="text-xl font-black text-red-700 mt-1">
-                  {Number(
-                    cancelledStatus.total_transactions || 0
-                  ) +
-                    Number(
-                      failedStatus.total_transactions || 0
-                    )}{' '}
-                  Nota
-                </p>
-
-                <p className="text-[11px] text-red-700 mt-0.5">
-                  {formatRupiah(
-                    Number(
-                      cancelledStatus.total_amount || 0
-                    ) +
-                      Number(
-                        failedStatus.total_amount || 0
-                      )
-                  )}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-extrabold text-[#260000] text-base">
-                Transaksi Terbaru{' '}
-                {trxStatusFilter !== 'Semua'
-                  ? `(${trxStatusFilter})`
-                  : ''}
-              </h3>
-
-              <Link
-                to="/riwayat"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#8C0000] hover:underline"
-              >
-                Lihat semua <ArrowRight size={14} />
-              </Link>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                <thead>
-                  <tr className="text-[11px] font-bold text-gray-400 uppercase border-b border-gray-100">
-                    <th className="py-2.5 pr-2">
-                      No. Nota
-                    </th>
-
-                    <th className="py-2.5 px-2">
-                      Pelanggan
-                    </th>
-
-                    <th className="py-2.5 px-2">
-                      Metode
-                    </th>
-
-                    <th className="py-2.5 px-2">
-                      Total
-                    </th>
-
-                    <th className="py-2.5 pl-2 text-right">
-                      Status
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y divide-gray-100">
-                  {displayedTransactions.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={5}
-                        className="py-8 text-center text-gray-400"
-                      >
-                        Tidak ada transaksi hari ini
-                        dengan status tersebut.
-                      </td>
-                    </tr>
-                  )}
-
-                  {displayedTransactions.map((trx) => (
-                    <tr
-                      key={trx.id}
-                      className="hover:bg-gray-50"
-                    >
-                      <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
-                        {trx.nota}
-                      </td>
-
-                      <td className="py-3 px-2 font-semibold text-[#260000]">
-                        {trx.pelanggan}
-                      </td>
-
-                      <td className="py-3 px-2 text-xs text-gray-500">
-                        {trx.metode}
-                      </td>
-
-                      <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap">
-                        {formatRupiah(trx.total)}
-                      </td>
-
-                      <td className="py-3 pl-2 text-right">
-                        <span
-                          className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${
-                            STATUS_COLORS[trx.status] ||
-                            'bg-gray-100 text-gray-700'
-                          }`}
-                        >
-                          {trx.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SERVIS BERJALAN */}
-      {activeCard === 'servis' && (
-        <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 className="font-extrabold text-[#260000] text-base">
-                Daftar Antrean & Servis Berjalan
-                {serviceQueue.available
-                  ? ` (${activeServices.length} Unit)`
-                  : ''}
-              </h3>
-
-              <p className="text-xs text-gray-400">
-                Pantauan status pengerjaan mekanik di
-                bengkel hari ini
-              </p>
-            </div>
-
-            {!isOwner && (
-              <Link
-                to="/kasir/transaksi"
-                className="px-4 py-2 rounded-full bg-[#FFE100] text-[#260000] text-xs font-extrabold hover:bg-[#f5d800] transition self-start sm:self-auto"
-              >
-                + Input Servis Baru
-              </Link>
-            )}
-          </div>
-
-          {!serviceQueue.available ? (
-            <div className="p-8 rounded-2xl bg-[#FBF8F8] border border-gray-100 text-gray-500 text-sm text-center">
-              {serviceQueue.message ||
-                'Status pengerjaan servis belum tersedia.'}
-            </div>
-          ) : activeServices.length === 0 ? (
-            <div className="p-8 text-center text-gray-400 text-sm">
-              Belum ada antrean servis.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {activeServices.map((srv) => (
-                <div
-                  key={srv.id}
-                  className="p-4 rounded-2xl bg-[#FBF8F8] border border-gray-100 flex flex-col justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-extrabold text-[#8C0000]">
-                        {srv.id}
-                      </span>
-
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                          srv.estimasi === 'Selesai'
-                            ? 'bg-green-100 text-green-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {srv.estimasi === 'Selesai' ? (
-                          <CheckCircle2 size={12} />
-                        ) : (
-                          <Clock size={12} />
-                        )}
-
-                        {srv.estimasi}
-                      </span>
-                    </div>
-
-                    <p className="font-extrabold text-sm text-[#260000] mt-1.5">
-                      {srv.pelanggan}
-                    </p>
-
-                    <p className="text-xs text-gray-500">
-                      {srv.kendaraan}
-                    </p>
-
-                    <p className="text-xs font-semibold text-[#260000] mt-2">
-                      {srv.layanan}
-                    </p>
+            <div className="flex-1 space-y-2.5 text-xs">
+              {currentPeriod.metodeDonut.map((m) => (
+                <div key={m.nama} className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      style={{ backgroundColor: m.fill }}
+                      className="w-2.5 h-2.5 rounded-xs shrink-0 border border-[#260000]/15"
+                    />
+                    <span className="font-semibold text-[#260000] truncate">{m.nama}</span>
                   </div>
-
-                  <div className="pt-2 border-t border-gray-200/70 flex items-center justify-between text-[11px]">
-                    <span className="text-gray-400">
-                      Mekanik bertugas
-                    </span>
-
-                    <span className="font-extrabold text-[#260000]">
-                      {srv.mekanik}
-                    </span>
-                  </div>
+                  <span className="font-extrabold text-[#260000] tabular-nums">{m.persen}%</span>
                 </div>
               ))}
             </div>
-          )}
-        </div>
-      )}
-
-      {/* STOK MENIPIS */}
-      {activeCard === 'stok' && (
-        <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-gray-100 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                  hasLowStock
-                    ? 'bg-red-600 text-white animate-pulse'
-                    : 'bg-[#FFE100] text-[#8C0000]'
-                }`}
-              >
-                <AlertTriangle size={18} />
-              </div>
-
-              <div>
-                <h3 className="font-extrabold text-[#260000] text-base">
-                  Stok Suku Cadang Menipis (
-                  {lowStockItems.length} Item)
-                </h3>
-
-                <p className="text-xs text-gray-400">
-                  Stok tersedia yang mencapai atau berada
-                  di bawah batas minimum gudang
-                </p>
-              </div>
-            </div>
-
-            <Link
-              to="/stok"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#8C0000] text-white text-xs font-extrabold hover:bg-[#260000] transition self-start sm:self-auto"
-            >
-              <span>
-                {isOwner
-                  ? 'Restok di Gudang'
-                  : 'Lihat Stok Gudang'}
-              </span>
-
-              <ArrowRight size={14} />
-            </Link>
           </div>
 
-          {!hasLowStock ? (
-            <div className="p-8 rounded-2xl bg-green-50/70 border border-green-100 text-green-800 text-xs sm:text-sm font-bold text-center">
-              Tidak ada stok suku cadang yang menipis
-              saat ini. Semua stok dalam kondisi aman.
+          <div className="px-5 py-2.5 bg-[#F4F5F7] border-t border-[#260000]/10 flex items-center justify-between text-[11px]">
+            <span className="text-[#260000]/65 font-semibold">Total Nominal</span>
+            <span className="font-extrabold text-[#8C0000] tabular-nums">
+              {formatRupiah(totalNominalMetode)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* BARIS 3: SUKU CADANG TERLARIS & PENDAPATAN PER KATEGORI */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-6 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#260000]/10">
+            <h3 className="font-bold text-[#260000] text-sm">Suku Cadang Terlaris</h3>
+            <p className="text-[11px] text-[#260000]/60">jumlah unit terjual</p>
+          </div>
+
+          <div className="p-5 space-y-4">
+            {currentPeriod.topSpareparts.map((sp, idx) => {
+              const pct = Math.max(12, Math.round((sp.terjual / maxSparepartSold) * 100));
+              const barColor =
+                idx === 0
+                  ? 'bg-[#8C0000]'
+                  : idx < 3
+                  ? 'bg-[#8C0000]/80'
+                  : 'bg-[#4A0000]/55';
+
+              return (
+                <div key={sp.nama} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-semibold text-[#260000] truncate">{sp.nama}</span>
+                    <span className="font-extrabold text-[#260000] tabular-nums shrink-0">
+                      {sp.terjual}
+                    </span>
+                  </div>
+                  <div className="w-full h-3.5 bg-[#F4F5F7] rounded-full overflow-hidden">
+                    <div
+                      style={{ width: `${pct}%` }}
+                      className={`h-full rounded-full ${barColor} transition-all duration-300`}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="lg:col-span-6 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#260000]/10">
+            <h3 className="font-bold text-[#260000] text-sm">Pendapatan per Kategori</h3>
+            <p className="text-[11px] text-[#260000]/60">dalam juta rupiah</p>
+          </div>
+
+          <div className="p-5 h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={currentPeriod.kategoriPendapatan}
+                margin={{ top: 18, right: 8, left: -16, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                <XAxis
+                  dataKey="kategori"
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  content={<JutaTooltip suffix=" jt" />}
+                  cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
+                />
+                <Bar dataKey="nilai" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                  {currentPeriod.kategoriPendapatan.map((item) => (
+                    <Cell key={item.kategori} fill={item.fill} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* BARIS 4: JAM RAMAI & STOK MENIPIS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-8 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-[#260000] text-sm">Jam Ramai</h3>
+              <p className="text-[11px] text-[#260000]/60">jumlah transaksi per jam</p>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {lowStockItems.map((item) => {
-                const need = Math.max(
-                  0,
-                  item.minStok - item.stok
-                );
+            <span className="px-3 py-1 rounded-full bg-[#260000] text-[#FFE100] text-[11px] font-extrabold tabular-nums">
+              {currentPeriod.peakJamLabel}
+            </span>
+          </div>
 
-                const pct = Math.min(
+          <div className="p-5 h-60 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={currentPeriod.jamRamai}
+                margin={{ top: 14, right: 8, left: -16, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                <XAxis
+                  dataKey="jam"
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#260000' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  content={<JutaTooltip suffix=" nota" />}
+                  cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
+                />
+                <Bar dataKey="jumlah" radius={[6, 6, 0, 0]} maxBarSize={42}>
+                  {currentPeriod.jamRamai.map((row) => (
+                    <Cell
+                      key={row.jam}
+                      fill={row.isPeak ? '#FFE100' : '#8C0000'}
+                      stroke={row.isPeak ? '#8C0000' : 'none'}
+                      strokeWidth={row.isPeak ? 1.5 : 0}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div
+          id="section-stok-menipis"
+          className={`lg:col-span-4 bg-white rounded-xl border shadow-2xs overflow-hidden flex flex-col justify-between transition ${
+            activeCard === 'stok'
+              ? 'border-[#8C0000] ring-2 ring-[#FFE100]'
+              : 'border-[#260000]/12'
+          }`}
+        >
+          <div>
+            <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-[#260000] text-sm">Stok Menipis</h3>
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#8C0000] opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#8C0000]" />
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#260000]/60">di bawah batas minimum</p>
+              </div>
+              <Link
+                to="/stok"
+                className="text-[11px] font-bold text-[#8C0000] hover:underline inline-flex items-center gap-0.5"
+              >
+                <span>Restok</span>
+                <ArrowRight size={12} />
+              </Link>
+            </div>
+
+            <div className="p-5 space-y-3.5">
+              {displayLowStockRows.slice(0, 5).map((item) => {
+                const ratioPct = Math.min(
                   100,
-                  Math.max(
-                    0,
-                    Math.round(
-                      (item.stok /
-                        Math.max(1, item.minStok)) *
-                        100
-                    )
-                  )
+                  Math.max(12, Math.round((item.stok / Math.max(1, item.minStok)) * 100))
                 );
-
                 return (
-                  <div
-                    key={item.id}
-                    className="p-4 rounded-2xl bg-red-50/60 border border-red-200 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5">
-                        <span className="mt-1.5 relative flex h-2.5 w-2.5 shrink-0">
-                          <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-red-500 opacity-75" />
-
-                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
-                        </span>
-
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-gray-500">
-                            {item.kategori}
-                          </span>
-
-                          <p className="font-extrabold text-sm text-[#260000]">
-                            {item.nama}
-                          </p>
-                        </div>
-                      </div>
-
-                      <span className="px-3 py-1 rounded-full bg-[#FFE100] text-[#260000] font-extrabold text-xs shrink-0 animate-pulse">
-                        {need > 0
-                          ? `Kurang ${need} pcs`
-                          : 'Batas minimum'}
+                  <div key={item.nama} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-[#260000] truncate">{item.nama}</span>
+                      <span className="font-extrabold text-[#8C0000] tabular-nums shrink-0 animate-pulse">
+                        {item.stok}/{item.minStok}
                       </span>
                     </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-gray-500">
-                          Batas minimum: {item.minStok} pcs
-                        </span>
-
-                        <span className="font-extrabold text-red-700">
-                          Sisa {item.stok} pcs
-                        </span>
-                      </div>
-
-                      <div className="w-full h-2 bg-red-100 rounded-full overflow-hidden">
-                        <div
-                          style={{
-                            width: `${pct}%`,
-                          }}
-                          className="h-full bg-red-600 rounded-full"
-                        />
-                      </div>
+                    <div className="w-full h-1.5 bg-[#F4F5F7] rounded-full overflow-hidden">
+                      <div
+                        style={{ width: `${ratioPct}%` }}
+                        className="h-full bg-[#8C0000] rounded-full"
+                      />
                     </div>
                   </div>
                 );
               })}
             </div>
+          </div>
+
+          {activeCard === 'stok' && (
+            <div className="px-5 py-3 bg-[#FFE100]/20 border-t border-[#8C0000]/25 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#8C0000]">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>Prioritas restok gudang</span>
+              </span>
+              <Link
+                to="/stok"
+                className="px-2.5 py-1 rounded-md bg-[#8C0000] text-[#FFE100] text-[11px] font-extrabold"
+              >
+                Kelola Stok
+              </Link>
+            </div>
           )}
         </div>
-      )}
+      </div>
+
+      {/* BARIS 5: TRANSAKSI TERBARU + FILTER METODE */}
+      <div
+        id="section-transaksi-terbaru"
+        className={`bg-white rounded-xl border shadow-2xs overflow-hidden transition ${
+          activeCard === 'transaksi'
+            ? 'border-[#8C0000] ring-2 ring-[#FFE100]'
+            : 'border-[#260000]/12'
+        }`}
+      >
+        <div className="px-5 py-3.5 border-b border-[#260000]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div>
+              <h3 className="font-bold text-[#260000] text-sm">Transaksi Terbaru</h3>
+              <p className="text-[11px] text-[#260000]/60">
+                Ringkasan nota masuk terbaru di bengkel
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {['Semua', 'QRIS', 'Tunai', 'VA'].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMethodFilter(m)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                    methodFilter === m
+                      ? 'bg-[#260000] text-[#FFE100]'
+                      : 'bg-[#F4F5F7] text-[#260000] hover:bg-[#FFE100]/30'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Link
+            to="/riwayat"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#8C0000] hover:underline"
+          >
+            Lihat semua <ArrowRight size={14} />
+          </Link>
+        </div>
+
+        <div className="p-5 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="text-[11px] font-bold uppercase border-b border-[#260000]/10">
+                <th className="py-2.5 pr-2">No Nota</th>
+                <th className="py-2.5 px-2">Waktu</th>
+                <th className="py-2.5 px-2">Kasir</th>
+                <th className="py-2.5 px-2">Metode</th>
+                <th className="py-2.5 px-2">Total</th>
+                <th className="py-2.5 pl-2 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#260000]/10">
+              {displayedTransactions.map((trx) => (
+                <tr key={trx.nota}>
+                  <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
+                    {trx.nota}
+                  </td>
+                  <td className="py-3 px-2 text-xs text-[#260000]/70 whitespace-nowrap tabular-nums">
+                    {trx.waktu}
+                  </td>
+                  <td className="py-3 px-2 font-semibold text-[#260000] whitespace-nowrap">
+                    {trx.kasir}
+                  </td>
+                  <td className="py-3 px-2 text-xs text-[#260000]/75">{trx.metode}</td>
+                  <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap tabular-nums">
+                    {formatRupiah(trx.total)}
+                  </td>
+                  <td className="py-3 pl-2 text-right">
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
+                        trx.status === 'Menunggu'
+                          ? 'bg-[#FFE100] text-[#8C0000] animate-pulse'
+                          : 'bg-[#FFE100]/35 text-[#260000]'
+                      }`}
+                    >
+                      {trx.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

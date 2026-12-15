@@ -5,3 +5,22 @@ export const getDashboard = async () => {
 
   return response.data.data;
 };
+
+export const getDashboardAnalytics = async ({
+  startDate,
+  endDate,
+  groupBy = 'day'
+}) => {
+  const response = await api.get(
+    '/dashboard/analytics',
+    {
+      params: {
+        start_date: startDate,
+        end_date: endDate,
+        group_by: groupBy
+      }
+    }
+  );
+
+  return response.data.data;
+};

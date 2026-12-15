@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { User, Lock, Eye, EyeOff, Users, Check } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { User, Lock, Eye, EyeOff, Check } from 'lucide-react';
 import AuthLayout from '../../layouts/AuthLayout';
 import api from '../../services/api';
 
@@ -206,24 +206,6 @@ export default function Login() {
           {loading ? 'Sedang masuk...' : 'Masuk'}
         </button>
       </form>
-
-      {/* Divider "atau" */}
-      <div className="relative flex items-center justify-center my-5">
-        <div className="border-t border-gray-200 w-full" />
-        <span className="bg-white px-3 text-xs text-gray-400">
-          atau
-        </span>
-        <div className="border-t border-gray-200 w-full" />
-      </div>
-
-      {/* Tombol Buat Akun Baru */}
-      <Link
-        to="/register"
-        className="w-full py-2.5 rounded-full border-2 border-[#8C0000] text-[#8C0000] hover:bg-[#8C0000] hover:text-white font-bold text-sm flex items-center justify-center gap-2 transition"
-      >
-        <Users size={17} />
-        Buat Akun Baru
-      </Link>
 
       <p className="text-center text-[11px] text-gray-400 mt-4">
         Butuh bantuan? Hubungi Owner bengkel

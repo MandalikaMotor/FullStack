@@ -384,7 +384,6 @@ const summaryCounts = useMemo(() => {
   if (viewMode === 'detail' && selectedAnomaly) {
     return (
       <div className="space-y-5">
-        {/* Breadcrumb */}
         <nav className="flex items-center gap-2 text-xs font-semibold text-gray-500">
           <button
             type="button"
@@ -409,9 +408,7 @@ const summaryCounts = useMemo(() => {
           <h2 className="text-2xl font-extrabold text-[#260000]">Detail Anomali</h2>
         </div>
 
-        {/* Grid 2 Kolom: Informasi Transaksi (Kiri) + Analisis AI (Kanan) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* KARTU KIRI: DETAIL TRANSAKSI */}
           <div className="lg:col-span-7 bg-white rounded-3xl shadow-sm overflow-hidden">
             <div className="bg-red-50/70 px-6 py-4 flex items-center justify-between gap-3 border-b border-red-100/70">
               <div className="flex items-start gap-3">
@@ -511,7 +508,6 @@ const summaryCounts = useMemo(() => {
             </div>
           </div>
 
-          {/* KARTU KANAN: ANALISIS AI */}
           <div className="lg:col-span-5 bg-[#FFFDF2] border border-[#F5E7A3] rounded-3xl p-6 flex flex-col justify-between min-h-[380px]">
             <div className="space-y-3">
               <div className="flex items-center gap-2.5">
@@ -550,7 +546,6 @@ const summaryCounts = useMemo(() => {
           </div>
         </div>
 
-        {/* BAR AKSI BAWAH */}
         <div className="bg-white rounded-3xl shadow-sm px-6 py-4 flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
@@ -582,7 +577,6 @@ const summaryCounts = useMemo(() => {
   if (viewMode === 'list') {
     return (
       <div className="space-y-5">
-        {/* Header & Filter Periode */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 mb-1">
@@ -602,14 +596,14 @@ const summaryCounts = useMemo(() => {
             </p>
           </div>
 
-          <div className="w-full sm:w-44">
-            <CustomSelect
-              value={period}
-              onChange={setPeriod}
-              options={PERIOD_OPTIONS}
-              buttonClassName="bg-white border border-gray-200 rounded-xl shadow-2xs"
-            />
-          </div>
+          <CustomSelect
+            value={period}
+            onChange={setPeriod}
+            options={PERIOD_OPTIONS}
+            icon={Calendar}
+            size="sm"
+            menuAlign="right"
+          />
         </div>
 
         {/* Bar Pencarian & Filter */}
@@ -626,30 +620,30 @@ const summaryCounts = useMemo(() => {
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-            <div className="w-full sm:w-44">
+            <div className="w-full sm:w-52">
               <CustomSelect
                 value={categoryFilter}
                 onChange={setCategoryFilter}
                 options={CATEGORY_FILTER_OPTIONS}
-                buttonClassName="bg-white border border-gray-200 rounded-xl"
+                menuAlign="right"
+              />
+            </div>
+
+            <div className="w-full sm:w-44">
+              <CustomSelect
+                value={priorityFilter}
+                onChange={setPriorityFilter}
+                options={PRIORITY_FILTER_OPTIONS}
+                menuAlign="right"
               />
             </div>
 
             <div className="w-full sm:w-40">
               <CustomSelect
-                value={priorityFilter}
-                onChange={setPriorityFilter}
-                options={PRIORITY_FILTER_OPTIONS}
-                buttonClassName="bg-white border border-gray-200 rounded-xl"
-              />
-            </div>
-
-            <div className="w-full sm:w-36">
-              <CustomSelect
                 value={statusFilter}
                 onChange={setStatusFilter}
                 options={STATUS_FILTER_OPTIONS}
-                buttonClassName="bg-white border border-gray-200 rounded-xl"
+                menuAlign="right"
               />
             </div>
           </div>
@@ -752,7 +746,7 @@ const summaryCounts = useMemo(() => {
   // =========================================================================
   return (
     <div className="space-y-5">
-      {/* Header Judul + Pemilih Periode */}
+      {/* Header Judul + Pemilih Periode Custom */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-extrabold text-[#260000]">Deteksi Anomali</h2>
@@ -761,20 +755,14 @@ const summaryCounts = useMemo(() => {
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-3.5 py-2 text-xs font-bold text-[#260000] shadow-2xs self-start sm:self-auto">
-          <Calendar size={15} className="text-gray-500" />
-          <select
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="bg-transparent font-bold text-[#260000] outline-none cursor-pointer"
-          >
-            {PERIOD_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        </div>
+        <CustomSelect
+          value={period}
+          onChange={setPeriod}
+          options={PERIOD_OPTIONS}
+          icon={Calendar}
+          size="sm"
+          menuAlign="right"
+        />
       </div>
 
       {/* 4 KARTU METRIK ATAS */}
