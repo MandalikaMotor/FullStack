@@ -1,6 +1,11 @@
-﻿const db = require('../config/postgres');
+﻿
+const db = require('../config/postgres');
 const { randomUUID } = require('crypto');
 const { createSnapPayment } = require('../services/midtransService');
+
+const {
+  processTransactionAnomaly
+} = require('../services/transactionAnomalyService');
 
 const MAX_AMOUNT = 9999999999999;
 
@@ -464,7 +469,7 @@ const createTransaction = async (req, res) => {
     await connection.query('COMMIT');
     committed = true;
 
-    // Lepaskan koneksi sebelum menghubungi Midtrans
+    // Lepaskan koneksi sebelum menghubungi layanan eksternal
     connection.release();
     connection = null;
 
@@ -492,6 +497,11 @@ const createTransaction = async (req, res) => {
 
     // Respons transaksi tunai
     if (isCash) {
+
+      // Jalankan deteksi anomali setelah transaksi tersimpan
+      // tanpa menghambat respons pembayaran kasir
+      void processTransactionAnomaly(transactionId);
+
       return res.status(201).json({
         success: true,
         message: 'Transaksi tunai berhasil disimpan',

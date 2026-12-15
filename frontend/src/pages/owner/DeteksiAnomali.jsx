@@ -28,14 +28,76 @@ import {
   LabelList,
 } from 'recharts';
 import {
-  INITIAL_ANOMALY_LIST,
-  WEEKLY_ANOMALY_TREND,
-  requestAIAnomalyDetailAnalysis,
-} from '../../services/aiAnomalyService';
+  getAnomalies,
+  requestAnomalyAnalysis,
+  reviewAnomaly,
+} from '../../services/anomalyService';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
 
-const STORAGE_KEY = 'mandalika_owner_anomalies_v2';
+const PAYMENT_LABELS = {
+  cash: 'Tunai',
+  qris: 'QRIS',
+  virtual_account: 'Virtual Account',
+};
+
+function mapAnomaly(row) {
+  const expected = row.expected_amount;
+  const received = row.received_amount;
+
+  const selisih =
+    expected != null && received != null
+      ? Math.abs(expected - received)
+      : null;
+
+  const mismatch = selisih !== null && selisih > 0;
+
+  const factors = Array.isArray(row.trigger_factors)
+    ? row.trigger_factors
+    : [];
+
+  const reviewNote =
+    row.review_status === 'valid'
+      ? 'Ditandai bukan anomali oleh Owner.'
+      : row.review_status === 'confirmed'
+        ? 'Dikonfirmasi sebagai anomali oleh Owner.'
+        : '';
+
+  return {
+    id: row.id,
+    nomorTransaksi: row.invoice_number,
+    kategori: mismatch
+      ? 'Ketidaksesuaian Nominal'
+      : 'Pola Transaksi Tidak Biasa',
+    kategoriSingkat: mismatch ? 'Nominal' : 'Pola',
+    deskripsiSingkat: factors.length
+      ? factors.join('. ')
+      : `Skor anomali ${row.score} melebihi ambang ${row.threshold}. Faktor spesifik belum tersedia.`,
+    prioritas: row.flag_rugi || mismatch
+      ? 'Tinggi'
+      : 'Sedang',
+    status: row.review_status === 'pending'
+      ? 'Belum Ditinjau'
+      : 'Selesai',
+    tanggalWaktu: new Date(row.transaction_date)
+      .toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }) + ' WIB',
+    totalTagihan: row.total_amount,
+    nominalDiterima: received,
+    selisih,
+    metodePembayaran:
+      PAYMENT_LABELS[row.payment_method] || row.payment_method,
+    kasir: row.cashier_name || '-',
+    statusPembayaran: row.payment_status === 'paid'
+      ? 'Lunas'
+      : row.payment_status,
+    analisisAI: [row.explanation, reviewNote]
+      .filter(Boolean).join('\n\n'),
+  };
+}
 
 const PERIOD_OPTIONS = ['7 hari terakhir', '14 hari terakhir', '30 hari terakhir'];
 const CATEGORY_FILTER_OPTIONS = [
@@ -80,10 +142,13 @@ function CustomTrendTooltip({ active, payload }) {
 }
 
 export default function DeteksiAnomali() {
-  const [anomalies, setAnomalies] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? JSON.parse(saved) : INITIAL_ANOMALY_LIST;
-  });
+  const [anomalies, setAnomalies] = useState([]);
+  const [trendData, setTrendData] = useState([]);
+  const [totalTransactions, setTotalTransactions] = useState(0);
+  const [analyzedTransactions, setAnalyzedTransactions] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [isReviewing, setIsReviewing] = useState(false);
 
   // View mode: 'overview' | 'list' | 'detail'
   const [viewMode, setViewMode] = useState('overview');
@@ -100,8 +165,47 @@ export default function DeteksiAnomali() {
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(anomalies));
-  }, [anomalies]);
+    let active = true;
+
+    async function loadAnomalies() {
+      setLoading(true);
+      setError('');
+
+      try {
+        const data = await getAnomalies(parseInt(period, 10));
+
+        if (!active) return;
+
+        setAnomalies(data.anomalies.map(mapAnomaly));
+        setTotalTransactions(data.summary.total_transactions);
+        setAnalyzedTransactions(data.summary.analyzed_transactions);
+
+        setTrendData(
+          data.trend.map((row) => ({
+            hari: row.date.slice(5),
+            jumlah: Number(row.total),
+          }))
+        );
+      } catch (err) {
+        if (!active) return;
+
+        setAnomalies([]);
+        setTrendData([]);
+        setError(
+          err.response?.data?.message ||
+          'Gagal mengambil data anomali'
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadAnomalies();
+
+    return () => {
+      active = false;
+    };
+  }, [period]);
 
   const selectedAnomaly = useMemo(
     () => anomalies.find((a) => a.id === selectedAnomalyId) || null,
@@ -118,41 +222,87 @@ export default function DeteksiAnomali() {
   };
 
   const handleRunAIAnalysis = async () => {
-    if (!selectedAnomaly) return;
+    if (!selectedAnomaly || isAnalyzingAI) return;
+
+    const anomalyId = selectedAnomaly.id;
     setIsAnalyzingAI(true);
+
     try {
-      const analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly);
+      const analysis = await requestAnomalyAnalysis(anomalyId);
+
+      const analysisText =
+        typeof analysis === 'string'
+          ? analysis
+          : analysis?.penjelasan ||
+            analysis?.explanation ||
+            analysis?.fallback_message;
+
+      if (
+        typeof analysisText !== 'string' ||
+        !analysisText.trim()
+      ) {
+        throw new Error('Penjelasan AI belum tersedia');
+      }
+
       setAnomalies((prev) =>
         prev.map((item) =>
-          item.id === selectedAnomaly.id ? { ...item, analisisAI: analysisText } : item
+          item.id === anomalyId
+            ? { ...item, analisisAI: analysisText }
+            : item
         )
+      );
+    } catch (err) {
+      window.alert(
+        err.response?.data?.message ||
+        err.message ||
+        'Gagal mendapatkan analisis AI'
       );
     } finally {
       setIsAnalyzingAI(false);
     }
   };
 
-  const handleMarkDecision = (decisionType) => {
-    if (!selectedAnomaly) return;
-    const note =
-      decisionType === 'valid'
-        ? 'Ditandai sebagai bukan anomali (transaksi wajar) oleh Owner.'
-        : 'Dikonfirmasi sebagai anomali transaksi oleh Owner untuk tindak lanjut.';
+  const handleMarkDecision = async (decisionType) => {
+    if (
+      !selectedAnomaly ||
+      isReviewing ||
+      selectedAnomaly.status === 'Selesai'
+    ) return;
 
-    setAnomalies((prev) =>
-      prev.map((item) =>
-        item.id === selectedAnomaly.id
-          ? {
-              ...item,
-              status: 'Selesai',
-              analisisAI: item.analisisAI ? `${item.analisisAI}\n\n${note}` : note,
-            }
-          : item
-      )
-    );
+    const anomalyId = selectedAnomaly.id;
+    setIsReviewing(true);
+
+    try {
+      await reviewAnomaly(anomalyId, decisionType);
+
+      const note =
+        decisionType === 'valid'
+          ? 'Ditandai sebagai bukan anomali oleh Owner.'
+          : 'Dikonfirmasi sebagai anomali oleh Owner.';
+
+      setAnomalies((prev) =>
+        prev.map((item) =>
+          item.id === anomalyId
+            ? {
+                ...item,
+                status: 'Selesai',
+                analisisAI: [item.analisisAI, note]
+                  .filter(Boolean).join('\n\n'),
+              }
+            : item
+        )
+      );
+    } catch (err) {
+      window.alert(
+        err.response?.data?.message ||
+        'Gagal menyimpan hasil pemeriksaan'
+      );
+    } finally {
+      setIsReviewing(false);
+    }
   };
 
-  const summaryCounts = useMemo(() => {
+const summaryCounts = useMemo(() => {
     const totalDetected = anomalies.length;
     const unreviewedCount = anomalies.filter((a) => a.status === 'Belum Ditinjau').length;
     const highPriorityCount = anomalies.filter((a) => a.prioritas === 'Tinggi').length;
@@ -177,7 +327,7 @@ export default function DeteksiAnomali() {
     };
   }, [anomalies]);
 
-  const trendData = WEEKLY_ANOMALY_TREND[period] || WEEKLY_ANOMALY_TREND['7 hari terakhir'];
+  
   const latestAnomalies = anomalies.slice(0, 3);
 
   const filteredList = useMemo(() => {
@@ -215,6 +365,22 @@ export default function DeteksiAnomali() {
   // =========================================================================
   // TAMPILAN 3: DETAIL ANOMALI + ANALISIS AI
   // =========================================================================
+  if (loading) {
+    return (
+      <p className="text-sm text-gray-500">
+        Memuat data anomali...
+      </p>
+    );
+  }
+
+  if (error) {
+    return (
+      <p className="text-sm text-red-600">
+        {error}
+      </p>
+    );
+  }
+
   if (viewMode === 'detail' && selectedAnomaly) {
     return (
       <div className="space-y-5">
@@ -298,7 +464,7 @@ export default function DeteksiAnomali() {
                     selectedAnomaly.selisih > 0 ? 'text-red-600' : 'text-gray-700'
                   }`}
                 >
-                  {formatRupiah(selectedAnomaly.nominalDiterima)}
+                  {selectedAnomaly.nominalDiterima == null ? 'Tidak tersedia' : formatRupiah(selectedAnomaly.nominalDiterima)}
                 </span>
               </div>
 
@@ -309,7 +475,7 @@ export default function DeteksiAnomali() {
                     selectedAnomaly.selisih > 0 ? 'text-red-600' : 'text-gray-700'
                   }`}
                 >
-                  {formatRupiah(selectedAnomaly.selisih)}
+                  {selectedAnomaly.selisih == null ? 'Tidak tersedia' : formatRupiah(selectedAnomaly.selisih)}
                 </span>
               </div>
 
@@ -389,6 +555,7 @@ export default function DeteksiAnomali() {
           <button
             type="button"
             onClick={() => handleMarkDecision('valid')}
+            disabled={isReviewing || selectedAnomaly.status === 'Selesai'}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#260000] font-bold text-xs sm:text-sm transition cursor-pointer outline-none"
           >
             <X size={15} />
@@ -398,6 +565,7 @@ export default function DeteksiAnomali() {
           <button
             type="button"
             onClick={() => handleMarkDecision('confirmed')}
+            disabled={isReviewing || selectedAnomaly.status === 'Selesai'}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-extrabold text-xs sm:text-sm transition cursor-pointer outline-none"
           >
             <Check size={15} />
@@ -589,7 +757,7 @@ export default function DeteksiAnomali() {
         <div>
           <h2 className="text-2xl font-extrabold text-[#260000]">Deteksi Anomali</h2>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            Transaksi tidak biasa dapat otomatis, lengkapi dengan ringkasan AI
+            Transaksi tidak biasa terdeteksi otomatis, lengkapi dengan ringkasan AI
           </p>
         </div>
 
@@ -619,7 +787,7 @@ export default function DeteksiAnomali() {
           <p className="text-3xl font-black text-[#260000] leading-none">
             {summaryCounts.totalDetected}
           </p>
-          <p className="text-xs text-gray-400">Dari 245 transaksi</p>
+          <p className="text-xs text-gray-400">{analyzedTransactions} dari {totalTransactions} transaksi lunas dianalisis</p>
         </div>
 
         <div className="bg-white rounded-3xl p-5 shadow-sm space-y-2.5">
@@ -652,7 +820,7 @@ export default function DeteksiAnomali() {
           <p className="text-3xl font-black text-[#260000] leading-none">
             {summaryCounts.completedCount}
           </p>
-          <p className="text-xs text-gray-400">Bulan ini</p>
+          <p className="text-xs text-gray-400">{period}</p>
         </div>
       </div>
 
@@ -687,7 +855,7 @@ export default function DeteksiAnomali() {
               <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
               <span>Notifikasi Berulang</span>
             </span>
-            <span className="font-black text-[#260000]">{summaryCounts.repeatedNotifCount}</span>
+            <span className="font-black text-[#260000]">Belum tersedia</span>
           </div>
 
           <div className="flex items-center justify-between gap-3">
@@ -741,8 +909,7 @@ export default function DeteksiAnomali() {
                 />
                 <YAxis
                   allowDecimals={false}
-                  domain={[0, 4]}
-                  ticks={[0, 1, 2, 3, 4]}
+                  domain={[0, 'auto']}
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 11, fill: '#9CA3AF' }}

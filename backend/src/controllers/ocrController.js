@@ -51,13 +51,73 @@ const scanNota = async (req, res) => {
       });
     }
 
-    // Integrasi OCR milik AI Engineer
-    // Akan dihubungkan setelah endpoint OCR tersedia.
+    const formData = new FormData();
 
-    return res.status(503).json({
-      success: false,
-      message: 'Foto nota berhasil diterima, tetapi layanan OCR belum terhubung',
-      code: 'OCR_NOT_CONNECTED',
+    const image = new Blob(
+      [buffer],
+      { type: req.file.mimetype }
+    );
+
+    formData.append('image', image, req.file.originalname);
+
+    const ocrUrl = (
+      process.env.OCR_SERVICE_URL ||
+      'http://127.0.0.1:8001'
+    ).replace(/\/+$/, '');
+
+    let response;
+
+    try {
+      response = await fetch(`${ocrUrl}/scan-nota`, {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(120000),
+      });
+    } catch (error) {
+      console.error('OCR connection error:', error.message);
+
+      return res.status(503).json({
+        success: false,
+        message: 'Layanan OCR tidak tersedia atau terlalu lama merespons',
+        code: 'OCR_SERVICE_UNAVAILABLE',
+      });
+    }
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      return res.status(502).json({
+        success: false,
+        message:
+          typeof result.detail === 'string'
+            ? result.detail
+            : 'Layanan OCR gagal membaca nota',
+        code: 'OCR_SCAN_FAILED',
+      });
+    }
+
+    const nota = result.data;
+
+    if (!nota || !Array.isArray(nota.items)) {
+      return res.status(502).json({
+        success: false,
+        message: 'Format hasil OCR tidak valid',
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Foto nota berhasil dibaca',
+      data: {
+        nomor_nota: nota.nomor_nota ?? null,
+        tanggal: nota.tanggal ?? null,
+        kepada: nota.kepada ?? null,
+        items: nota.items,
+        total: nota.total ?? null,
+        total_ragu: nota.total_ragu,
+        pemeriksaan: result.pemeriksaan || [],
+        perlu_review: true,
+      },
     });
 
   } catch (error) {

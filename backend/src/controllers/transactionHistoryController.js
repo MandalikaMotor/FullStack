@@ -179,7 +179,7 @@ const getTransactionHistory = async (req, res) => {
         t.paid_at,
         t.created_at
       FROM app.transactions t
-      JOIN app.users u ON t.cashier_id = u.id
+      LEFT JOIN app.users u ON t.cashier_id = u.id
       ${whereClause}
       ORDER BY
         COALESCE(
@@ -259,7 +259,7 @@ const getTransactionDetail = async (req, res) => {
         p.payment_type,
         p.transaction_status AS midtrans_status
       FROM app.transactions t
-      JOIN app.users u ON t.cashier_id = u.id
+      LEFT JOIN app.users u ON t.cashier_id = u.id
       LEFT JOIN app.payments p ON t.payment_id = p.id
       WHERE t.id = $1
       ${accessCondition}`,

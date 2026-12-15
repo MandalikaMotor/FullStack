@@ -6,18 +6,16 @@ const {
   authorize
 } = require('../middleware/authMiddleware');
 
+const {
+  getAnomalies,
+  requestAnalysis,
+  reviewAnomaly
+} = require('../controllers/anomalyController');
+
 router.use(authenticate, authorize('owner'));
 
-const notConnected = (req, res) => {
-  return res.status(503).json({
-    success: false,
-    code: 'ANOMALY_NOT_CONNECTED',
-    message: 'Layanan deteksi anomali belum terhubung'
-  });
-};
-
-router.get('/', notConnected);
-router.post('/:id/analysis', notConnected);
-router.patch('/:id/review', notConnected);
+router.get('/', getAnomalies);
+router.post('/:id/analysis', requestAnalysis);
+router.patch('/:id/review', reviewAnomaly);
 
 module.exports = router;

@@ -1,5 +1,10 @@
+
 const db = require('../config/postgres');
 const snap = require('../config/midtrans');
+
+const {
+  processTransactionAnomaly
+} = require('./transactionAnomalyService');
 
 // Menentukan status pembayaran berdasarkan respons Midtrans
 const resolvePaymentStatus = (transaction) => {
@@ -58,6 +63,7 @@ const settlePayment = async (orderId) => {
   const remotePayment = await snap.transaction.status(orderId);
 
   let connection;
+  let committed = false;
 
   try {
     connection = await db.connect();
@@ -128,6 +134,10 @@ const settlePayment = async (orderId) => {
       }
 
       await connection.query('COMMIT');
+      committed = true;
+
+      connection.release();
+      connection = null;
 
       return {
         order_id: orderId,
@@ -263,7 +273,18 @@ const settlePayment = async (orderId) => {
       ]
     );
 
+    // Simpan perubahan pembayaran dan stok
     await connection.query('COMMIT');
+    committed = true;
+
+    // Lepaskan koneksi sebelum menjalankan AI
+    connection.release();
+    connection = null;
+
+    // Jalankan deteksi anomali hanya untuk transaksi lunas
+    if (newStatus === 'paid') {
+      void processTransactionAnomaly(transaction.id);
+    }
 
     return {
       order_id: orderId,
@@ -275,7 +296,7 @@ const settlePayment = async (orderId) => {
     };
 
   } catch (error) {
-    if (connection) {
+    if (connection && !committed) {
       try {
         await connection.query('ROLLBACK');
 
