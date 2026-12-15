@@ -1,4 +1,6 @@
 const { Pool } = require('pg');
+const fs = require('fs');
+const path = require('path');
 
 const pool = new Pool({
   host: process.env.PG_HOST,
@@ -8,7 +10,11 @@ const pool = new Pool({
   database: process.env.PG_DATABASE || 'postgres',
 
   ssl: {
-    rejectUnauthorized: true
+    rejectUnauthorized: true,
+    ca: fs.readFileSync(
+      path.join(__dirname, 'prod-ca-2021.crt'),
+      'utf8'
+    )
   },
 
   max: 10,
