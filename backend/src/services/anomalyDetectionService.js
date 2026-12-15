@@ -106,7 +106,21 @@ async function detectTransactionAnomaly(
 
     const result = await predictAnomaly(payload);
 
-    if (!result || typeof result.is_anomaly !== 'boolean') {
+    if (
+      !result ||
+      typeof result.is_anomaly !== 'boolean' ||
+      !Number.isFinite(result.skor) ||
+      !Number.isFinite(result.threshold) ||
+      typeof result.flag_rugi !== 'boolean' ||
+      !Array.isArray(result.faktor_pemicu) ||
+      !result.faktor_pemicu.every(
+        factor => typeof factor === 'string'
+      ) ||
+      typeof result.model !== 'string' ||
+      !result.model.trim() ||
+      result.model.length > 100 ||
+      result.no_nota !== payload.no_nota
+    ) {
       return null;
     }
 
@@ -129,8 +143,59 @@ async function explainTransactionAnomaly(payload) {
   return explainAnomaly(payload);
 }
 
+async function saveAnomalyResult(transactionId, detection) {
+  if (!detection) {
+    return null;
+  }
+
+  const { payload, result } = detection;
+
+  try {
+    const db = require('../config/postgres');
+
+    const { rows } = await db.query(
+      `INSERT INTO app.transaction_anomalies (
+        transaction_id,
+        request_payload,
+        is_anomaly,
+        score,
+        threshold,
+        flag_rugi,
+        trigger_factors,
+        model_name
+      ) VALUES (
+        $1, $2::JSONB, $3, $4,
+        $5, $6, $7::JSONB, $8
+      )
+      ON CONFLICT (transaction_id) DO NOTHING
+      RETURNING id`,
+      [
+        transactionId,
+        JSON.stringify(payload),
+        result.is_anomaly,
+        result.skor,
+        result.threshold,
+        result.flag_rugi,
+        JSON.stringify(result.faktor_pemicu),
+        result.model
+      ]
+    );
+
+    return rows[0] || null;
+
+  } catch (error) {
+    console.warn(
+      '[Anomaly] Gagal menyimpan hasil:',
+      error.message
+    );
+
+    return null;
+  }
+}
+
 module.exports = {
   buildAnomalyPayload,
   detectTransactionAnomaly,
-  explainTransactionAnomaly
+  explainTransactionAnomaly,
+  saveAnomalyResult
 };
