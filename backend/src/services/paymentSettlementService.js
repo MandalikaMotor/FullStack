@@ -263,13 +263,14 @@ const settlePayment = async (orderId) => {
       `UPDATE app.transactions
        SET payment_status = $1,
            paid_at = CASE
-             WHEN $1::TEXT = 'paid' THEN NOW()
+             WHEN $3::BOOLEAN THEN NOW()
              ELSE NULL
            END
        WHERE id = $2`,
       [
         newStatus,
-        transaction.id
+        transaction.id,
+        newStatus === 'paid'
       ]
     );
 

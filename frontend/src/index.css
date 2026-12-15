@@ -173,3 +173,55 @@
     animation: none !important;
   }
 }
+
+/* Fix cetak nota pembayaran */
+@media print {
+  body:has(:is(#mandalika-print-sheet, #riwayat-print-sheet)),
+  body:has(:is(#mandalika-print-sheet, #riwayat-print-sheet)) #root {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  body:has(:is(#mandalika-print-sheet, #riwayat-print-sheet)) *:not(:has(:is(#mandalika-print-sheet, #riwayat-print-sheet))):not(:is(#mandalika-print-sheet, #riwayat-print-sheet)):not(:is(#mandalika-print-sheet, #riwayat-print-sheet) *) {
+    display: none !important;
+  }
+
+  body:has(:is(#mandalika-print-sheet, #riwayat-print-sheet)) *:has(:is(#mandalika-print-sheet, #riwayat-print-sheet)) {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  :is(#mandalika-print-sheet, #riwayat-print-sheet) {
+    position: static !important;
+    transform: none !important;
+    animation: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
+
+
+/* Fix visibility nota riwayat transaksi */
+@media print {
+  #riwayat-print-sheet,
+  #riwayat-print-sheet * {
+    visibility: visible !important;
+  }
+
+  #riwayat-print-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  #riwayat-print-sheet .screen-only-single-page {
+    display: none !important;
+  }
+}

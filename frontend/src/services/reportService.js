@@ -76,6 +76,7 @@ const paymentLabels = {
   cash: 'Tunai',
   qris: 'QRIS',
   virtual_account: 'Virtual Account',
+  transfer: 'Transfer',
 };
 
 const statusLabels = {
@@ -83,6 +84,7 @@ const statusLabels = {
   pending: 'Menunggu',
   cancelled: 'Dibatalkan',
   failed: 'Gagal',
+  needs_review: 'Perlu Verifikasi',
 };
 
 const mapTransaction = (row) => {
@@ -192,21 +194,29 @@ export const mapReportData = (
     },
     {
       key: 'virtual_account',
-      nama: 'Virtual Account',
+      nama: 'Transfer / VA',
       color: 'bg-[#260000]',
     },
   ].map((item) => {
-    const row = (report?.payment_methods || [])
-      .find((payment) =>
-        payment.payment_method === item.key
+    const rows = (report?.payment_methods || [])
+      .filter(payment =>
+        payment.payment_method === item.key ||
+        (item.key === 'virtual_account' &&
+         payment.payment_method === 'transfer')
       );
 
-    const nominal = Number(row?.total_revenue || 0);
+    const nominal = rows.reduce(
+      (sum, row) => sum + Number(row.total_revenue || 0),
+      0
+    );
 
     return {
       ...item,
       nominal,
-      trx: Number(row?.total_transactions || 0),
+      trx: rows.reduce(
+        (sum, row) => sum + Number(row.total_transactions || 0),
+        0
+      ),
       persen: omzet > 0
         ? Math.round(nominal / omzet * 100)
         : 0,
@@ -224,6 +234,9 @@ export const mapReportData = (
     lunasTrx,
     menungguTrx,
     batalTrx,
+    perluVerifikasiTrx: Number(
+      statuses.needs_review?.total_transactions || 0
+    ),
     rataRata: Number(
       summary.average_transaction || 0
     ),

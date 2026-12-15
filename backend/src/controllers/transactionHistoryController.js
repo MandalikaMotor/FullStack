@@ -86,7 +86,8 @@ const getTransactionHistory = async (req, res) => {
       const methods = [
         'cash',
         'qris',
-        'virtual_account'
+        'virtual_account',
+        'transfer'
       ];
 
       if (!methods.includes(payment_method)) {
@@ -105,6 +106,7 @@ const getTransactionHistory = async (req, res) => {
     if (payment_status) {
       const statuses = [
         'pending',
+        'needs_review',
         'paid',
         'failed',
         'cancelled'

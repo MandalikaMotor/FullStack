@@ -7,6 +7,7 @@ const paymentMethods = {
   cash: 'Tunai',
   qris: 'QRIS',
   virtual_account: 'VA',
+  transfer: 'Transfer',
 };
 
 const paymentStatuses = {
@@ -14,6 +15,7 @@ const paymentStatuses = {
   pending: 'Menunggu',
   cancelled: 'Dibatalkan',
   failed: 'Gagal',
+  needs_review: 'Perlu Verifikasi',
 };
 
 const dateFormatter = new Intl.DateTimeFormat('id-ID', {

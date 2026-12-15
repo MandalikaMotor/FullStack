@@ -1,4 +1,5 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { getTransactions } from '../../services/transactionService';
 import {
   ScanText,
   Upload,
@@ -15,8 +16,9 @@ import {
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
+import { scanNota, importOcrTransaction } from '../../services/ocrService';
 
-const OCR_HISTORY_STORAGE_KEY = 'mandalika_ocr_transactions_v1';
+
 
 const MEKANIK_OPTIONS = [
   'Dedi (Mekanik Senior)',
@@ -27,72 +29,22 @@ const MEKANIK_OPTIONS = [
 const PAYMENT_OPTIONS = ['Tunai', 'QRIS', 'VA BCA', 'VA Mandiri'];
 
 // Parser teks mentah hasil OCR menjadi struktur data nota bengkel
-function parseRawOcrText(rawText) {
-  const lines = rawText
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+function normalizeDate(value) {
+  const date = String(value || '').trim();
 
-  const notaMatch = rawText.match(/(MM-[A-Z0-9-]+)/i);
-  const platMatch = rawText.match(/\b([A-Z]{1,2}\s?\d{3,4}\s?[A-Z]{1,3})\b/);
-  const pelangganLine = lines.find((l) => /pelanggan|nama/i.test(l));
-  const pelanggan = pelangganLine
-    ? pelangganLine.replace(/.*(pelanggan|nama)\s*[:=-]?\s*/i, '').trim()
-    : 'Pak Hendra';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
 
-  const extractedItems = [];
-  lines.forEach((line, idx) => {
-    const priceMatch = line.match(/(.+?)\s+(?:Rp\.?\s*)?(\d{2,3}(?:[.,]\d{3})+|\d{5,7})$/i);
-    if (priceMatch && !/total|subtotal|kembalian|tunai/i.test(priceMatch[1])) {
-      const cleanName = priceMatch[1].replace(/^[-•*\d.)\s]+/, '').trim();
-      const cleanPrice = Number(priceMatch[2].replace(/[.,]/g, ''));
-      if (cleanName && cleanPrice > 0) {
-        extractedItems.push({
-          id: `OCR-ITEM-${Date.now()}-${idx}`,
-          type: /servis|jasa|setel|tune|ganti oli/i.test(cleanName) ? 'servis' : 'part',
-          nama: cleanName,
-          qty: 1,
-          harga: cleanPrice,
-        });
-      }
-    }
-  });
+  const match = date.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/);
 
-  return {
-    notaAsli: notaMatch ? notaMatch[1].toUpperCase() : `MM-OLD-${Math.floor(100 + Math.random() * 900)}`,
-    tanggalNota: new Date().toISOString().split('T')[0],
-    pelanggan: pelanggan || 'Pelanggan Umum',
-    motor: 'Honda Vario 125',
-    platNomor: platMatch ? platMatch[1].toUpperCase() : 'DR 4512 KL',
-    mekanik: MEKANIK_OPTIONS[0],
-    metode: /qris/i.test(rawText) ? 'QRIS' : /va|transfer/i.test(rawText) ? 'VA BCA' : 'Tunai',
-    items:
-      extractedItems.length > 0
-        ? extractedItems
-        : [
-            {
-              id: `OCR-ITEM-${Date.now()}-1`,
-              type: 'servis',
-              nama: 'Servis Rutin + Setel Klep',
-              qty: 1,
-              harga: 85000,
-            },
-            {
-              id: `OCR-ITEM-${Date.now()}-2`,
-              type: 'part',
-              nama: 'Oli MPX2 0.8L',
-              qty: 1,
-              harga: 65000,
-            },
-            {
-              id: `OCR-ITEM-${Date.now()}-3`,
-              type: 'part',
-              nama: 'Kampas Rem Depan',
-              qty: 1,
-              harga: 80000,
-            },
-          ],
-  };
+  if (!match) return '';
+
+  const year = match[3].length === 2
+    ? '20' + match[3]
+    : match[3];
+
+  return year + '-' +
+    match[2].padStart(2, '0') + '-' +
+    match[1].padStart(2, '0');
 }
 
 export default function OcrNotaKasir() {
@@ -135,18 +87,73 @@ export default function OcrNotaKasir() {
   const [newItemPrice, setNewItemPrice] = useState('');
 
   // Riwayat hasil simpan OCR sesi ini
-  const [savedOcrRecords, setSavedOcrRecords] = useState(() => {
-    try {
-      const saved = localStorage.getItem(OCR_HISTORY_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [savedOcrRecords, setSavedOcrRecords] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadOcrHistory = async () => {
+      try {
+        const response = await getTransactions();
+
+        if (!response.success || !Array.isArray(response.data)) {
+          throw new Error('Gagal mengambil riwayat OCR');
+        }
+
+        const records = response.data
+          .filter(trx => trx.source === 'ocr')
+          .sort((a, b) => Number(b.id) - Number(a.id))
+          .map(trx => ({
+            id: trx.id,
+            nota: trx.original_invoice_number || trx.invoice_number,
+            tanggal: String(trx.original_invoice_date || '').slice(0, 10),
+            pelanggan: trx.customer_name || 'Pelanggan Umum',
+            kendaraan: [trx.motorcycle, trx.license_plate]
+              .filter(Boolean).join(' - '),
+            metode: ({
+              cash: 'Tunai',
+              qris: 'QRIS',
+              virtual_account: 'VA'
+            })[trx.payment_method] || '-',
+            total: Number(trx.total_amount),
+            sumber: 'OCR Foto Nota',
+          }));
+
+        if (active) {
+          setSavedOcrRecords(records);
+        }
+      } catch (error) {
+        if (active) {
+          setErrorMessage('Gagal memuat riwayat OCR: ' + error.message);
+        }
+      }
+    };
+
+    loadOcrHistory();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const [saveBanner, setSaveBanner] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const operationLock = useRef(false);
 
   const handleFileChange = (file) => {
+    if (operationLock.current) return;
     if (!file || !file.type.startsWith('image/')) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+        file.size > 5 * 1024 * 1024) {
+      setErrorMessage('Gunakan foto JPG, PNG, atau WEBP maksimal 5 MB.');
+      return;
+    }
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setErrorMessage('');
+    setItems([]);
+    setRawOcrText('');
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setScanDone(false);
@@ -160,56 +167,78 @@ export default function OcrNotaKasir() {
   };
 
   const runOcrExtraction = async () => {
-    if (!previewUrl) return;
+    if (!selectedFile || operationLock.current) return;
+
+    operationLock.current = true;
     setIsScanning(true);
+    setScanDone(false);
     setScanProgress(15);
     setSaveBanner(null);
+    setErrorMessage('');
+    setItems([]);
 
     try {
-      let detectedText = '';
+      const result = await scanNota(selectedFile);
 
-      // Cek jika tesseract.js tersedia di proyek; jika tidak, jalankan fallback cerdas
-      const progressTimer = setInterval(() => {
-        setScanProgress((prev) => (prev < 88 ? prev + 12 : prev));
-      }, 220);
-
-      try {
-        const tesseractModule = await import(/* @vite-ignore */ 'tesseract.js');
-        const worker = await tesseractModule.createWorker('ind+eng');
-        const result = await worker.recognize(previewUrl);
-        detectedText = result?.data?.text || '';
-        await worker.terminate();
-      } catch {
-        // Fallback simulasi pembacaan OCR nota bengkel saat tesseract.js belum terinstal
-        await new Promise((resolve) => setTimeout(resolve, 1300));
-        detectedText = [
-          'MANDALIKA MOTOR BENGKEL',
-          `No. Nota: MM-1109-${Math.floor(100 + Math.random() * 899)}`,
-          'Pelanggan: Pak Hendra Wijaya',
-          'Kendaraan: Honda Vario 125 / DR 4512 KL',
-          'Servis Rutin + Setel Klep Rp 85.000',
-          'Oli MPX2 0.8L Rp 65.000',
-          'Kampas Rem Depan Rp 80.000',
-          'Metode: Tunai',
-          'Total: Rp 230.000',
-        ].join('\n');
+      if (!result.success || !result.data) {
+        throw new Error(result.message || 'OCR gagal membaca nota');
       }
 
-      clearInterval(progressTimer);
-      setScanProgress(100);
+      const data = result.data;
 
-      const parsed = parseRawOcrText(detectedText);
-      setRawOcrText(detectedText);
-      setNotaAsli(parsed.notaAsli);
-      setTanggalNota(parsed.tanggalNota);
-      setPelanggan(parsed.pelanggan);
-      setMotor(parsed.motor);
-      setPlatNomor(parsed.platNomor);
-      setMekanik(parsed.mekanik);
-      setMetode(parsed.metode);
-      setItems(parsed.items);
+      setNotaAsli(String(data.nomor_nota ?? ''));
+      setTanggalNota(normalizeDate(data.tanggal));
+      const penerima = String(data.kepada ?? '').trim();
+      const isCash = /^(cash|tunai)$/i.test(penerima);
+      setPelanggan(isCash ? '' : penerima);
+      setMotor('');
+      setPlatNomor('');
+      setMekanik('');
+      setMetode(isCash ? 'Tunai' : '');
+
+      setItems((data.items || []).map((item, index) => {
+        const nama = String(
+          item.nama ?? item.nama_barang ??
+          item.deskripsi ?? item.nama_item ?? ''
+        );
+
+        const qty = Number(
+          item.banyaknya ?? item.qty ?? item.kuantitas ?? 0
+        );
+
+        const harga = Number(
+          item.harga_satuan ?? item.harga ?? NaN
+        );
+
+        return {
+          id: 'OCR-' + Date.now() + '-' + index,
+          type: /servis|service|jasa|setel|tune/i.test(nama)
+            ? 'servis'
+            : 'part',
+          nama,
+          qty: Number.isFinite(qty) ? qty : 0,
+          harga: Number.isFinite(harga) ? harga : '',
+        };
+      }));
+
+      setRawOcrText(JSON.stringify(data, null, 2));
+      setScanProgress(100);
       setScanDone(true);
+
+      setErrorMessage(
+        'Periksa nomor nota, tanggal, jenis item, jumlah, harga, metode pembayaran, dan total sesuai foto asli sebelum menyimpan.'
+      );
+
+    } catch (error) {
+      setErrorMessage(
+        error.response?.data?.message ||
+        error.message ||
+        'Gagal membaca foto nota'
+      );
+
+      setScanProgress(0);
     } finally {
+      operationLock.current = false;
       setIsScanning(false);
     }
   };
@@ -252,36 +281,87 @@ export default function OcrNotaKasir() {
 
   const totalNominal = items.reduce((sum, item) => sum + item.harga * item.qty, 0);
 
-  const handleSaveToTransactions = (e) => {
+  const handleSaveToTransactions = async (e) => {
     e.preventDefault();
-    if (items.length === 0) return;
 
-    const newRecord = {
-      id: `TRX-OCR-${Date.now()}`,
-      nota: notaAsli.trim() || `MM-OCR-${Math.floor(100 + Math.random() * 900)}`,
+    if (operationLock.current || !scanDone || !items.length) return;
+
+    if (!notaAsli.trim() || !tanggalNota || !metode) {
+      setErrorMessage('Lengkapi nomor nota, tanggal, dan metode pembayaran.');
+      return;
+    }
+
+    if (items.some(item =>
+      !item.nama.trim() ||
+      !Number.isInteger(item.qty) ||
+      item.qty <= 0 ||
+      item.harga === '' || !Number.isInteger(item.harga) ||
+      item.harga < 0
+    ) || totalNominal <= 0) {
+      setErrorMessage('Periksa kembali nama, jumlah, harga, dan total item.');
+      return;
+    }
+
+
+    operationLock.current = true;
+    setIsSaving(true);
+    setErrorMessage('');
+    setSaveBanner(null);
+
+    const payload = {
+      nota: notaAsli.trim(),
       tanggal: tanggalNota,
-      pelanggan: pelanggan.trim() || 'Pelanggan Umum',
-      kendaraan: `${motor.trim() || 'Motor'}${platNomor.trim() ? ` · ${platNomor.trim().toUpperCase()}` : ''}`,
+      pelanggan: pelanggan.trim(),
+      kendaraan: [motor.trim(), platNomor.trim().toUpperCase()]
+        .filter(Boolean).join(' - '),
       mekanik,
       metode,
-      items,
+      items: items.map(item => ({
+        type: item.type,
+        nama: item.nama.trim(),
+        qty: item.qty,
+        harga: item.harga,
+      })),
       total: totalNominal,
-      sumber: 'OCR Foto Nota',
-      diinputOleh: user.name || 'Kasir',
-      createdAt: new Date().toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
     };
 
-    const updated = [newRecord, ...savedOcrRecords];
-    setSavedOcrRecords(updated);
-    localStorage.setItem(OCR_HISTORY_STORAGE_KEY, JSON.stringify(updated));
-    window.dispatchEvent(new Event('transactions-updated'));
-    setSaveBanner(newRecord);
+    try {
+      const result = await importOcrTransaction(payload);
+
+      if (!result.success) {
+        throw new Error(result.message || 'Gagal menyimpan nota');
+      }
+
+      const newRecord = {
+        ...payload,
+        id: result.data?.id ?? payload.nota,
+        sumber: 'OCR Foto Nota',
+        diinputOleh: user.name || 'Kasir',
+      };
+
+      setSavedOcrRecords(prev => [newRecord, ...prev]);
+      setSaveBanner(newRecord);
+      setScanDone(false);
+      setItems([]);
+
+      window.dispatchEvent(new Event('transactions-updated'));
+
+    } catch (error) {
+      setErrorMessage(
+        error.response?.data?.message ||
+        error.message ||
+        'Gagal menyimpan transaksi'
+      );
+    } finally {
+      operationLock.current = false;
+      setIsSaving(false);
+    }
   };
 
   const handleResetAll = () => {
+    if (operationLock.current) return;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setErrorMessage('');
     setSelectedFile(null);
     setPreviewUrl('');
     setScanDone(false);
@@ -323,6 +403,7 @@ export default function OcrNotaKasir() {
           </button>
         )}
       </div>
+
 
       {/* Notifikasi Berhasil Disimpan */}
       {saveBanner && (
@@ -479,7 +560,7 @@ export default function OcrNotaKasir() {
                 Hasil Pembacaan &amp; Koreksi Data Nota
               </h3>
               <p className="text-xs text-gray-400">
-                Periksa kembali data hasil scan sebelum ditambahkan ke riwayat transaksi
+                {errorMessage || 'Periksa kembali data hasil scan sebelum ditambahkan ke riwayat transaksi'}
               </p>
             </div>
             {scanDone && (
@@ -698,11 +779,11 @@ export default function OcrNotaKasir() {
 
                 <button
                   type="submit"
-                  disabled={items.length === 0}
+                  disabled={items.length === 0 || isSaving || isScanning || !scanDone}
                   className="px-6 py-3 rounded-full bg-[#FFE100] hover:bg-[#f5d800] active:scale-[0.99] disabled:opacity-45 text-[#260000] font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
                   <Save size={16} />
-                  <span>Simpan ke Transaksi Kasir</span>
+                  <span>{isSaving ? 'Menyimpan...' : 'Simpan ke Transaksi Kasir'}</span>
                 </button>
               </div>
             </>

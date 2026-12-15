@@ -40,6 +40,12 @@ const MONTHS_FULL_ID = [
 
 const DAYS_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
+const MIN_YEAR = 2000;
+const CURRENT_YEAR = Number(new Intl.DateTimeFormat('en', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+}).format(new Date()));
+
 const AVAILABLE_YEARS = ['2026', '2025', '2024'];
 
 function formatJutaLabel(nominal) {
@@ -160,8 +166,8 @@ function MonthPickerDropdown({ value, onChange }) {
           <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#F4F5F7] mb-2.5">
             <button
               type="button"
-              onClick={() => setViewYear((y) => String(Math.max(2024, Number(y) - 1)))}
-              disabled={Number(viewYear) <= 2024}
+              onClick={() => setViewYear((y) => String(Math.max(MIN_YEAR, Number(y) - 1)))}
+              disabled={Number(viewYear) <= MIN_YEAR}
               className="p-1 rounded-md text-[#260000] hover:bg-white disabled:opacity-35 cursor-pointer"
             >
               <ChevronLeft size={14} />
@@ -171,8 +177,8 @@ function MonthPickerDropdown({ value, onChange }) {
             </span>
             <button
               type="button"
-              onClick={() => setViewYear((y) => String(Math.min(2026, Number(y) + 1)))}
-              disabled={Number(viewYear) >= 2026}
+              onClick={() => setViewYear((y) => String(Math.min(CURRENT_YEAR, Number(y) + 1)))}
+              disabled={Number(viewYear) >= CURRENT_YEAR}
               className="p-1 rounded-md text-[#260000] hover:bg-white disabled:opacity-35 cursor-pointer"
             >
               <ChevronRight size={14} />
@@ -401,7 +407,7 @@ export default function DashboardOwner() {
   })();
 
   const [period, setPeriod] = useState('Bulan'); // 'Hari' | 'Minggu' | 'Bulan' | 'Tahun' | 'Rentang'
-  const [selectedYear, setSelectedYear] = useState('2026');
+  const [selectedYear, setSelectedYear] = useState(String(CURRENT_YEAR));
 
   const [rangeScope, setRangeScope] = useState('Bulan'); // 'Tanggal' | 'Bulan' | 'Tahun'
   const [rangeDateFrom, setRangeDateFrom] = useState('2026-11-01');
@@ -560,10 +566,17 @@ export default function DashboardOwner() {
       { key: 'qris', nama: 'QRIS', fill: '#FFE100' },
       { key: 'virtual_account', nama: 'Transfer', fill: '#260000' },
     ].map(method => {
-      const row = (analytics?.payment_methods || [])
-        .find(item => item.payment_method === method.key);
+      const rows = (analytics?.payment_methods || [])
+        .filter(item =>
+          item.payment_method === method.key ||
+          (method.key === 'virtual_account' &&
+           item.payment_method === 'transfer')
+        );
 
-      const nominal = Number(row?.revenue || 0);
+      const nominal = rows.reduce(
+        (sum, row) => sum + Number(row.revenue || 0),
+        0
+      );
 
       return {
         ...method,
@@ -668,6 +681,7 @@ export default function DashboardOwner() {
       cash: 'Tunai',
       qris: 'QRIS',
       virtual_account: 'Transfer',
+      transfer: 'Transfer',
     })[row.payment_method] || row.payment_method,
     total: Number(row.total_amount),
     status: ({
@@ -675,6 +689,7 @@ export default function DashboardOwner() {
       pending: 'Menunggu',
       failed: 'Gagal',
       cancelled: 'Dibatalkan',
+      needs_review: 'Perlu Verifikasi',
     })[row.payment_status] || row.payment_status,
   }));
 

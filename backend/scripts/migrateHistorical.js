@@ -4,11 +4,25 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../src/config/postgres');
 
+const apply = process.argv.includes('--apply');
+
 async function main() {
   const client = await db.connect();
 
   try {
     await client.query('BEGIN');
+
+    await client.query(
+      'LOCK TABLE app.transactions IN SHARE ROW EXCLUSIVE MODE'
+    );
+
+    const existing = await client.query(
+      "SELECT COUNT(*) AS total FROM app.transactions WHERE source = 'historical'"
+    );
+
+    if (Number(existing.rows[0].total) > 0) {
+      throw new Error('Data historis sudah tersedia.');
+    }
 
     const schema = fs.readFileSync(
       path.join(
@@ -58,7 +72,7 @@ async function main() {
         CASE t.metode_bayar
           WHEN 'Tunai' THEN 'cash'
           WHEN 'QRIS' THEN 'qris'
-          WHEN 'Transfer' THEN 'virtual_account'
+          WHEN 'Transfer' THEN 'transfer'
         END,
 
         CASE
@@ -66,7 +80,7 @@ async function main() {
             AND t.expected_amount = t.received_amount
             AND t.expected_amount = t.total
           THEN 'paid'
-          ELSE 'pending'
+          ELSE 'needs_review'
         END,
 
         CASE
@@ -216,7 +230,7 @@ async function main() {
           SELECT COUNT(*)
           FROM app.transactions
           WHERE source = 'historical'
-            AND payment_status = 'pending'
+            AND payment_status = 'needs_review'
         ) AS perlu_verifikasi
     `);
 
@@ -260,11 +274,18 @@ async function main() {
     }
 
     // Pengujian saja, belum disimpan permanen
-    await client.query('ROLLBACK');
+    if (apply) {
+      await client.query('COMMIT');
+    } else {
+      await client.query('ROLLBACK');
+    }
 
     console.log('SUCCESS: Migrasi historis valid.');
     console.log('SUCCESS: Stok tidak berubah.');
-    console.log('ROLLBACK: Database tidak berubah.');
+    console.log(apply
+      ? 'SUCCESS: Data historis tersimpan permanen.'
+      : 'ROLLBACK: Mode pengujian.'
+    );
 
   } catch (error) {
     await client.query('ROLLBACK');

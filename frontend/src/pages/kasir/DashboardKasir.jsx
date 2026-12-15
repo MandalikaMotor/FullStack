@@ -1,3 +1,4 @@
+import { getDashboard } from '../../services/dashboardService';
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -11,70 +12,10 @@ import {
   Cell,
 } from 'recharts';
 import { ArrowRight, AlertTriangle } from 'lucide-react';
-import { getSpareparts } from '../../utils/sparepartStore';
 import { formatRupiah } from '../../utils/formatRupiah';
 
-const HOURLY_DATA = [
-  { jam: '08.00', omzet: 350000 },
-  { jam: '09.00', omzet: 550000 },
-  { jam: '10.00', omzet: 820000 },
-  { jam: '11.00', omzet: 1100000 },
-  { jam: '12.00', omzet: 450000 },
-  { jam: '13.00', omzet: 700000 },
-  { jam: '14.00', omzet: 950000 },
-  { jam: '15.00', omzet: 400000 },
-];
 
-const PAYMENT_SUMMARY = [
-  { metode: 'QRIS', jumlahTrx: 12, nominal: 2535000, color: 'bg-[#8C0000]' },
-  { metode: 'Tunai', jumlahTrx: 7, nominal: 1510000, color: 'bg-[#FFE100]' },
-  { metode: 'Virtual Account', jumlahTrx: 4, nominal: 830000, color: 'bg-[#260000]' },
-];
 
-const RECENT_TRANSACTIONS = [
-  {
-    nota: 'MM-1112-007',
-    pelanggan: 'Pak Rahman · Vario 125',
-    metode: 'QRIS',
-    total: 230000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-006',
-    pelanggan: 'Bu Sari · Honda Beat',
-    metode: 'QRIS',
-    total: 185000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-005',
-    pelanggan: 'Pak Joko · Yamaha NMAX',
-    metode: 'Tunai',
-    total: 342000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-004',
-    pelanggan: 'Dewi · Vario 125',
-    metode: 'VA BCA',
-    total: 95000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-003',
-    pelanggan: 'Lalu Ahmad · Supra X',
-    metode: 'QRIS',
-    total: 1250000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-001',
-    pelanggan: 'Ibu Ratna · Mio M3',
-    metode: 'VA BNI',
-    total: 275000,
-    status: 'Lunas',
-  },
-];
 
 function ExactOmzetTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;
@@ -90,42 +31,166 @@ function ExactOmzetTooltip({ active, payload }) {
 export default function DashboardKasir() {
   const [activeCard, setActiveCard] = useState('pendapatan');
   const [methodFilter, setMethodFilter] = useState('Semua');
-  const [lowStockItems, setLowStockItems] = useState([]);
 
-  const loadLowStock = () => {
-    const all = getSpareparts() || [];
-    setLowStockItems(all.filter((item) => item.stok < item.minStok));
-  };
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    loadLowStock();
-    window.addEventListener('spareparts-updated', loadLowStock);
-    return () => window.removeEventListener('spareparts-updated', loadLowStock);
+    let active = true;
+
+    const loadDashboard = async () => {
+      try {
+        const data = await getDashboard();
+
+        if (active) {
+          setDashboard(data);
+          setError('');
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err.response?.data?.message ||
+            'Gagal mengambil data dashboard'
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadDashboard();
+
+    window.addEventListener(
+      'spareparts-updated',
+      loadDashboard
+    );
+
+    return () => {
+      active = false;
+      window.removeEventListener(
+        'spareparts-updated',
+        loadDashboard
+      );
+    };
   }, []);
 
+  const summary = dashboard?.summary || {};
+
+  const lowStockItems = (dashboard?.low_stock || [])
+    .map(item => ({
+      ...item,
+      stok: Number(item.stokTersedia ?? item.stok),
+      minStok: Number(item.minStok)
+    }));
+
   const hasLowStock = lowStockItems.length > 0;
-  const totalNominalMetode = PAYMENT_SUMMARY.reduce((s, m) => s + m.nominal, 0);
+
+  const HOURLY_DATA = Array.from(
+    { length: 24 },
+    (_, hour) => {
+      const label = String(hour).padStart(2, '0');
+
+      const row = dashboard?.hourly_revenue?.find(
+        item => String(item.hour).padStart(2, '0') === label
+      );
+
+      return {
+        jam: label + ':00',
+        omzet: Number(row?.total_revenue || 0)
+      };
+    }
+  );
+
+  const getMethod = method => {
+    const row = dashboard?.today_payment_methods?.find(
+      item => item.payment_method === method
+    );
+
+    return {
+      jumlahTrx: Number(row?.total_transactions || 0),
+      nominal: Number(row?.total_revenue || 0)
+    };
+  };
+
+  const qris = getMethod('qris');
+  const tunai = getMethod('cash');
+  const va = getMethod('virtual_account');
+
+  const PAYMENT_SUMMARY = [
+    {
+      metode: 'QRIS',
+      ...qris,
+      color: 'bg-[#8C0000]'
+    },
+    {
+      metode: 'Tunai',
+      ...tunai,
+      color: 'bg-[#FFE100]'
+    },
+    {
+      metode: 'Virtual Account',
+      ...va,
+      color: 'bg-[#260000]'
+    }
+  ];
+
+  const totalNominalMetode = PAYMENT_SUMMARY.reduce(
+    (sum, item) => sum + item.nominal,
+    0
+  );
+
+  const paidCount = Number(
+    summary.today_transactions || 0
+  );
+
+  const RECENT_TRANSACTIONS = (
+    dashboard?.today_transactions || []
+  )
+    .filter(item => item.payment_status === 'paid')
+    .map(item => ({
+      nota: item.original_invoice_number ||
+        item.invoice_number,
+      pelanggan: [
+        item.customer_name || 'Pelanggan Umum',
+        item.motorcycle
+      ].filter(Boolean).join(' - '),
+      metode: ({
+        cash: 'Tunai',
+        qris: 'QRIS',
+        virtual_account: 'VA'
+      })[item.payment_method] || item.payment_method,
+      total: Number(item.total_amount || 0),
+      status: 'Lunas'
+    }));
 
   const kpiCards = [
     {
       id: 'pendapatan',
       title: 'Pendapatan Hari Ini',
-      value: formatRupiah(4875000),
-      subtitle: '+12% dari kemarin',
+      value: dashboard ? formatRupiah(summary.today_revenue || 0) : '-',
+      subtitle: loading
+        ? 'Memuat data...'
+        : error
+        ? error
+        : summary.revenue_growth == null
+        ? 'Belum ada pembanding kemarin'
+        : (summary.revenue_growth > 0 ? '+' : '') +
+          summary.revenue_growth + '% dari kemarin',
       isAlert: false,
     },
     {
       id: 'transaksi',
       title: 'Total Transaksi',
-      value: '23 Nota',
+      value: dashboard ? paidCount + ' Nota' : '-',
       subtitle: 'Semua transaksi selesai & lunas',
       isAlert: false,
     },
     {
       id: 'stok',
       title: 'Stok Menipis',
-      value: `${lowStockItems.length} item`,
-      subtitle: hasLowStock ? 'Perlu segera restok!' : 'Semua stok gudang aman',
+      value: dashboard ? lowStockItems.length + ' item' : '-',
+      subtitle: loading ? 'Memuat data...' : error ? error : hasLowStock ? 'Perlu segera restok!' : 'Semua stok gudang aman',
       isAlert: hasLowStock,
     },
   ];
@@ -268,13 +333,13 @@ export default function DashboardKasir() {
               <div className="px-5 py-3.5 border-b border-[#260000]/10">
                 <h3 className="font-bold text-[#260000] text-sm">Metode Pembayaran</h3>
                 <p className="text-[11px] text-[#260000]/60 mt-0.5">
-                  Rincian nominal &amp; jumlah dari 23 transaksi lunas
+                  Rincian nominal &amp; jumlah dari {paidCount} transaksi lunas
                 </p>
               </div>
 
               <div className="p-5 space-y-4">
                 {PAYMENT_SUMMARY.map((item) => {
-                  const widthPct = Math.round((item.nominal / totalNominalMetode) * 100);
+                  const widthPct = totalNominalMetode > 0 ? Math.round((item.nominal / totalNominalMetode) * 100) : 0;
                   return (
                     <div key={item.metode} className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs sm:text-sm">
@@ -315,7 +380,7 @@ export default function DashboardKasir() {
           <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#260000]/10">
               <h3 className="font-bold text-[#260000] text-sm">
-                Rekap Transaksi Selesai Hari Ini (23 Nota)
+                Rekap Transaksi Selesai Hari Ini ({paidCount} Nota)
               </h3>
               <p className="text-[11px] text-[#260000]/60">
                 Seluruh nota tercatat setelah layanan servis &amp; suku cadang selesai dibayar
@@ -325,23 +390,23 @@ export default function DashboardKasir() {
             <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-4 rounded-lg bg-[#8C0000] text-white">
                 <p className="text-xs font-bold text-white/85">Pembayaran QRIS</p>
-                <p className="text-xl font-extrabold text-[#FFE100] mt-1 tabular-nums">12 Nota</p>
+                <p className="text-xl font-extrabold text-[#FFE100] mt-1 tabular-nums">{qris.jumlahTrx} Nota</p>
                 <p className="text-[11px] text-white/85 mt-0.5 tabular-nums">
-                  {formatRupiah(2535000)}
+                  {formatRupiah(qris.nominal)}
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-[#F4F5F7] border border-[#260000]/12">
                 <p className="text-xs font-bold text-[#260000]">Pembayaran Tunai</p>
-                <p className="text-xl font-extrabold text-[#8C0000] mt-1 tabular-nums">7 Nota</p>
+                <p className="text-xl font-extrabold text-[#8C0000] mt-1 tabular-nums">{tunai.jumlahTrx} Nota</p>
                 <p className="text-[11px] text-[#260000]/65 mt-0.5 tabular-nums">
-                  {formatRupiah(1510000)}
+                  {formatRupiah(tunai.nominal)}
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-[#F4F5F7] border border-[#260000]/12">
                 <p className="text-xs font-bold text-[#260000]">Virtual Account</p>
-                <p className="text-xl font-extrabold text-[#8C0000] mt-1 tabular-nums">4 Nota</p>
+                <p className="text-xl font-extrabold text-[#8C0000] mt-1 tabular-nums">{va.jumlahTrx} Nota</p>
                 <p className="text-[11px] text-[#260000]/65 mt-0.5 tabular-nums">
-                  {formatRupiah(830000)}
+                  {formatRupiah(va.nominal)}
                 </p>
               </div>
             </div>
@@ -441,12 +506,12 @@ export default function DashboardKasir() {
           <div className="p-5">
             {!hasLowStock ? (
               <div className="p-8 rounded-lg bg-[#F4F5F7] border border-[#260000]/12 text-[#260000] text-xs sm:text-sm font-bold text-center">
-                Tidak ada stok suku cadang yang menipis saat ini. Semua stok dalam kondisi aman.
+                {loading ? 'Memuat data stok...' : error ? error : 'Tidak ada stok suku cadang yang menipis saat ini. Semua stok dalam kondisi aman.'}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {lowStockItems.map((item) => {
-                  const need = Math.max(1, item.minStok - item.stok);
+                  const need = Math.max(0, item.minStok - item.stok);
                   const pct = Math.min(
                     100,
                     Math.round((item.stok / Math.max(1, item.minStok)) * 100)

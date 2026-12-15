@@ -1330,49 +1330,47 @@ export default function LaporanTransaksi() {
       return;
     }
 
-    const opts = {
-      includeKpi,
-      includeChart,
-      includeCategory,
-      includeAllNotes,
-    };
+    try {
+      const targetPeriodText = activePeriodText;
 
-    const pageCanvases = [];
-    for (let p = 1; p <= totalViewerPages; p += 1) {
-      pageCanvases.push(
-        renderReportPageCanvas({
-          pageNumber: p,
-          totalPages: totalViewerPages,
-          periodText: activePeriodText,
-          printedDateText: todayReadable,
-          printedBy: displayName,
-          paperSize,
-          orientation,
-          data: {
-            ...previewData,
-            transactions: p === 1
-              ? []
-              : notePages[p - 2] || [],
-          },
-          payments: previewPayments,
-          options: opts,
-        })
+      const pageCanvases = buildFullCashierReportCanvases({
+        periodText: targetPeriodText,
+        printedDateText: todayReadable,
+        printedBy: displayName,
+        paperSize,
+        orientation,
+        data: previewData,
+        payments: previewPayments,
+      });
+
+      const blob = buildStyledPdfBlobFromCanvases(
+        pageCanvases,
+        paperSize,
+        orientation
       );
-    }
 
-    const blob = buildStyledPdfBlobFromCanvases(pageCanvases, paperSize, orientation);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const slugPeriod = targetPeriodText
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    link.href = url;
-    link.download = `laporan-transaksi-kasir-${slugPeriod || 'hari-ini'}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1200);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+
+      const slugPeriod = targetPeriodText
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+
+      link.href = url;
+      link.download = 'laporan-transaksi-' +
+        (slugPeriod || 'hari-ini') + '.pdf';
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 1200);
+
+    } catch (error) {
+      console.error('Gagal mengunduh PDF:', error);
+      alert('Gagal mengunduh PDF: ' + error.message);
+    }
   };
 
   const openPreviewModal = () => {

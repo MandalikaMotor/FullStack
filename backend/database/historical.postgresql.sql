@@ -52,4 +52,25 @@ ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON app.historical_transaction_details
 FROM PUBLIC, anon, authenticated;
 
+
+ALTER TABLE app.transactions
+DROP CONSTRAINT transactions_payment_method_check;
+
+ALTER TABLE app.transactions
+ADD CONSTRAINT transactions_payment_method_check
+CHECK (
+  payment_method IN ('cash', 'qris', 'virtual_account')
+  OR (source = 'historical' AND payment_method = 'transfer')
+);
+
+ALTER TABLE app.transactions
+DROP CONSTRAINT transactions_payment_status_check;
+
+ALTER TABLE app.transactions
+ADD CONSTRAINT transactions_payment_status_check
+CHECK (
+  payment_status IN ('pending', 'paid', 'failed', 'cancelled')
+  OR (source = 'historical' AND payment_status = 'needs_review')
+);
+
 COMMIT;

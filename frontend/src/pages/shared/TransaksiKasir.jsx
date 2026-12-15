@@ -459,7 +459,7 @@ export default function TransaksiKasir() {
       customer_phone: noHp.trim(),
       motorcycle: motor.trim(),
       license_plate: platNomor.trim(),
-      mechanic_name: mekanik,
+      mechanic_name: null,
       tanggal: new Intl.DateTimeFormat('id-ID', {
         dateStyle: 'long',
         timeStyle: 'short',
@@ -1427,13 +1427,13 @@ export default function TransaksiKasir() {
               <div className="text-center space-y-1">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#FFE100] text-[#260000] text-[10px] font-extrabold tracking-wide">
                   <ShieldCheck size={12} className="text-[#8C0000]" />
-                  <span>QRIS STANDAR PEMBAYARAN NASIONAL</span>
+                  <span>PEMBAYARAN MELALUI MIDTRANS</span>
                 </span>
                 <h4 className="text-sm font-black text-[#260000] pt-1">
                   MANDALIKA MOTOR BENGKEL
                 </h4>
                 <p className="text-[11px] text-[#260000]/60 font-semibold">
-                  NMID: ID1026048921740 · Nota {qrisModalData.nota}
+                  Order ID: {digitalPayment.order_id}
                 </p>
               </div>
 
