@@ -126,7 +126,7 @@ export default function Login() {
               disabled={loading}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Contoh: kasir.mandalika"
+              placeholder="Masukkan username"
               className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#F5F1F1] border-2 border-transparent focus:border-[#FFE100] focus:bg-white rounded-xl outline-none transition"
             />
           </div>

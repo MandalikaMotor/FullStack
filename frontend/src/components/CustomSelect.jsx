@@ -1,168 +1,297 @@
 import { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Check, Plus, X } from 'lucide-react';
+import { ChevronDown, Check, Plus, Pencil, Trash2, X } from 'lucide-react';
 
 export default function CustomSelect({
   value,
   onChange,
   options = [],
-  placeholder = 'Pilih opsi...',
-  icon: LeftIcon,
-  className = '',
-  buttonClassName = '',
-  menuClassName = '',
-  size = 'md',
-  menuAlign = 'left',
   onAddNew,
+  onRenameOption,
+  onDeleteOption,
   addNewLabel = 'Tambah Kategori Baru',
-  addNewPlaceholder = 'Nama kategori baru...',
+  addNewPlaceholder = 'Ketik nama baru...',
+  className = '',
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [newOptionText, setNewOptionText] = useState('');
+  const [renamingOpt, setRenamingOpt] = useState(null);
+  const [renameText, setRenameText] = useState('');
+  const [deletingOpt, setDeletingOpt] = useState(null);
   const containerRef = useRef(null);
 
-  const normalizedOptions = options.map((opt) =>
-    typeof opt === 'object' && opt !== null ? opt : { label: String(opt), value: opt }
-  );
-
-  const selectedOption = normalizedOptions.find(
-    (opt) => String(opt.value) === String(value)
-  );
-
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
+    const handleClickOutside = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
         setIsOpen(false);
         setIsAdding(false);
         setNewOptionText('');
+        setRenamingOpt(null);
+        setRenameText('');
+        setDeletingOpt(null);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleConfirmAddNew = () => {
+  const handleSaveNew = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     const trimmed = newOptionText.trim();
-    if (!trimmed || !onAddNew) return;
-    onAddNew(trimmed);
+    if (!trimmed) return;
+
+    if (onAddNew) {
+      onAddNew(trimmed);
+    }
     onChange(trimmed);
     setNewOptionText('');
     setIsAdding(false);
     setIsOpen(false);
   };
 
-  const isCompact = size === 'sm';
+  const handleStartRename = (e, opt) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsAdding(false);
+    setDeletingOpt(null);
+    setRenamingOpt(opt);
+    setRenameText(opt);
+  };
+
+  const handleStartDelete = (e, opt) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsAdding(false);
+    setRenamingOpt(null);
+    setRenameText('');
+    setDeletingOpt(opt);
+  };
+
+  const handleConfirmDelete = (e, opt) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onDeleteOption) {
+      onDeleteOption(opt);
+    }
+    setDeletingOpt(null);
+  };
+
+  const handleCancelDelete = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDeletingOpt(null);
+  };
+
+  const handleSaveRename = (e, oldOpt) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const trimmed = renameText.trim();
+    if (!trimmed) return;
+
+    if (trimmed !== oldOpt && onRenameOption) {
+      onRenameOption(oldOpt, trimmed);
+    } else if (trimmed === oldOpt && value === oldOpt) {
+      onChange(trimmed);
+    }
+
+    setRenamingOpt(null);
+    setRenameText('');
+  };
+
+  const handleCancelRename = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setRenamingOpt(null);
+    setRenameText('');
+  };
 
   return (
-    <div
-      ref={containerRef}
-      className={`relative ${isCompact ? 'inline-block w-auto' : 'w-full'} ${className}`}
-    >
+    <div ref={containerRef} className={`relative w-full ${className}`}>
       <button
         type="button"
         onClick={() => {
           setIsOpen((prev) => !prev);
           if (isOpen) {
             setIsAdding(false);
-            setNewOptionText('');
+            setRenamingOpt(null);
+            setDeletingOpt(null);
           }
         }}
-        className={`w-full flex items-center justify-between gap-2.5 text-left rounded-xl border font-extrabold text-[#260000] transition-all duration-150 cursor-pointer outline-none ${
-          isCompact
-            ? 'px-3.5 py-2 text-xs whitespace-nowrap'
-            : 'px-3.5 py-2 text-xs sm:text-sm'
-        } ${
-          isOpen
-            ? 'bg-white border-[#8C0000] ring-2 ring-[#FFE100]/75 shadow-xs'
-            : 'bg-white border-gray-200 hover:border-[#8C0000]/60 shadow-2xs'
-        } ${buttonClassName}`}
+        className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-[#FBF8F8] border border-gray-200 hover:border-[#8C0000]/40 rounded-xl font-bold text-[#260000] flex items-center justify-between gap-2 transition cursor-pointer outline-none focus:ring-2 focus:ring-[#8C0000]/25"
       >
-        <span className="flex items-center gap-2 min-w-0">
-          {LeftIcon && (
-            <LeftIcon
-              size={isCompact ? 15 : 15}
-              className="text-[#8C0000] shrink-0"
-            />
-          )}
-          <span className="truncate">
-            {selectedOption ? selectedOption.label : placeholder}
-          </span>
-        </span>
+        <span className="truncate">{value || 'Pilih kategori'}</span>
         <ChevronDown
-          size={isCompact ? 15 : 15}
-          className={`shrink-0 transition-transform duration-150 ${
-            isOpen ? 'rotate-180 text-[#8C0000]' : 'text-[#8C0000]'
+          size={16}
+          className={`text-[#8C0000] shrink-0 transition-transform duration-150 ${
+            isOpen ? 'rotate-180' : ''
           }`}
         />
       </button>
 
       {isOpen && (
         <div
-          className={`absolute ${
-            menuAlign === 'right' ? 'right-0' : 'left-0'
-          } ${
-            isCompact ? 'min-w-[210px]' : 'w-full'
-          } mt-2 z-50 bg-white rounded-2xl shadow-[0_14px_32px_rgba(38,0,0,0.14)] py-1.5 max-h-72 overflow-y-auto border border-gray-100 ${menuClassName}`}
+          style={{ boxShadow: '0 10px 25px rgba(38, 0, 0, 0.14)' }}
+          className="absolute left-0 right-0 mt-1.5 z-50 bg-white border border-gray-200 rounded-2xl py-1.5 max-h-64 overflow-y-auto"
         >
-          {normalizedOptions.map((opt, index) => {
-            const isSelected = String(opt.value) === String(value);
+          {options.length === 0 ? (
+            <div className="px-3.5 py-2.5 text-xs text-gray-400 font-semibold">
+              Belum ada kategori.
+            </div>
+          ) : (
+            options.map((opt) => {
+              const isSelected = opt === value;
+              const isEditingThis = renamingOpt === opt;
+              const isDeletingThis = deletingOpt === opt;
 
-            return (
-              <button
-                key={`${String(opt.value)}-${index}`}
-                type="button"
-                onClick={() => {
-                  onChange(opt.value);
-                  setIsOpen(false);
-                  setIsAdding(false);
-                }}
-                className={`w-full flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none ${
-                  isCompact
-                    ? 'px-4 py-2.5 text-xs whitespace-nowrap'
-                    : 'px-4 py-2.5 text-xs sm:text-sm'
-                } ${
-                  isSelected
-                    ? 'bg-[#FFE100]/55 text-[#8C0000] font-extrabold'
-                    : 'text-[#260000] font-bold hover:bg-[#FFE100]/20 hover:text-[#8C0000]'
-                }`}
-              >
-                <span className="truncate">{opt.label}</span>
-                {isSelected && (
-                  <Check size={15} className="text-[#8C0000] shrink-0" strokeWidth={2.5} />
-                )}
-              </button>
-            );
-          })}
+              return (
+                <div
+                  key={opt}
+                  className={`px-3.5 py-2 text-xs sm:text-sm flex items-center justify-between gap-2 transition ${
+                    isSelected && !isEditingThis && !isDeletingThis
+                      ? 'bg-[#FFE100] text-[#260000] font-extrabold'
+                      : isDeletingThis
+                        ? 'bg-red-50 text-[#260000] font-semibold'
+                        : 'text-[#260000] font-semibold hover:bg-[#FBF8F8]'
+                  }`}
+                >
+                  {isEditingThis ? (
+                    <form
+                      onSubmit={(e) => handleSaveRename(e, opt)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center gap-1.5 w-full"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={renameText}
+                        onChange={(e) => setRenameText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') handleCancelRename(e);
+                        }}
+                        className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-white border border-[#8C0000]/40 rounded-lg font-bold text-[#260000] outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1 rounded-lg bg-[#8C0000] text-[#FFE100] text-[11px] font-extrabold hover:bg-[#260000] transition cursor-pointer shrink-0 outline-none"
+                      >
+                        Simpan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCancelRename}
+                        title="Batal ubah"
+                        className="p-1 rounded-lg text-gray-500 hover:bg-gray-100 transition cursor-pointer shrink-0 outline-none"
+                      >
+                        <X size={13} />
+                      </button>
+                    </form>
+                  ) : isDeletingThis ? (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center justify-between gap-1.5 w-full"
+                    >
+                      <span className="text-xs font-bold text-red-700 truncate">
+                        Hapus &quot;{opt}&quot;?
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => handleConfirmDelete(e, opt)}
+                          className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold transition cursor-pointer outline-none"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelDelete}
+                          title="Batal hapus"
+                          className="p-1 rounded-lg text-gray-500 hover:bg-white transition cursor-pointer outline-none"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange(opt);
+                          setIsOpen(false);
+                        }}
+                        className="flex-1 text-left truncate cursor-pointer outline-none"
+                      >
+                        {opt}
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {onRenameOption && (
+                          <button
+                            type="button"
+                            title={`Ubah nama kategori "${opt}"`}
+                            onClick={(e) => handleStartRename(e, opt)}
+                            className="p-1 rounded-md text-[#260000]/60 hover:text-[#8C0000] hover:bg-black/5 transition cursor-pointer outline-none"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        )}
+                        {onDeleteOption && (
+                          <button
+                            type="button"
+                            title={`Hapus kategori "${opt}"`}
+                            onClick={(e) => handleStartDelete(e, opt)}
+                            className="p-1 rounded-md text-[#260000]/60 hover:text-red-600 hover:bg-red-50 transition cursor-pointer outline-none"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                        {isSelected && (
+                          <Check size={15} strokeWidth={2.5} className="text-[#8C0000]" />
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })
+          )}
 
           {onAddNew && (
-            <div className="mt-1 pt-1 border-t border-gray-100 px-2 pb-1">
+            <div className="mt-1 pt-1.5 border-t border-gray-100 px-3.5 pb-1">
               {!isAdding ? (
                 <button
                   type="button"
-                  onClick={() => setIsAdding(true)}
-                  className="w-full flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-extrabold text-[#8C0000] hover:bg-[#FFE100]/25 transition-colors cursor-pointer outline-none"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRenamingOpt(null);
+                    setDeletingOpt(null);
+                    setIsAdding(true);
+                  }}
+                  className="w-full py-1.5 text-left text-xs font-extrabold text-[#8C0000] hover:text-[#260000] inline-flex items-center gap-1.5 transition cursor-pointer outline-none"
                 >
                   <Plus size={14} strokeWidth={2.5} />
                   <span>{addNewLabel}</span>
                 </button>
               ) : (
-                <div className="p-2 space-y-2 bg-[#F4F5F7] border border-gray-200 rounded-xl">
+                <form
+                  onSubmit={handleSaveNew}
+                  onClick={(e) => e.stopPropagation()}
+                  className="space-y-2 py-1"
+                >
                   <input
                     type="text"
                     autoFocus
                     value={newOptionText}
                     onChange={(e) => setNewOptionText(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleConfirmAddNew();
-                      } else if (e.key === 'Escape') {
+                      if (e.key === 'Escape') {
                         setIsAdding(false);
                         setNewOptionText('');
                       }
                     }}
                     placeholder={addNewPlaceholder}
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-200 rounded-lg font-semibold text-[#260000] focus:border-[#8C0000] outline-none"
+                    className="w-full px-3 py-1.5 text-xs bg-[#FBF8F8] border border-gray-200 rounded-lg font-bold text-[#260000] outline-none focus:border-[#8C0000]"
                   />
                   <div className="flex items-center justify-end gap-1.5">
                     <button
@@ -171,20 +300,18 @@ export default function CustomSelect({
                         setIsAdding(false);
                         setNewOptionText('');
                       }}
-                      className="p-1 rounded-md text-[#260000]/65 hover:bg-black/5 cursor-pointer outline-none"
-                      title="Batal"
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-600 hover:bg-gray-100 cursor-pointer outline-none"
                     >
-                      <X size={13} />
+                      Batal
                     </button>
                     <button
-                      type="button"
-                      onClick={handleConfirmAddNew}
-                      className="px-2.5 py-1 rounded-lg bg-[#FFE100] hover:bg-[#f2d500] text-[#260000] text-[11px] font-extrabold cursor-pointer outline-none"
+                      type="submit"
+                      className="px-3 py-1 rounded-lg bg-[#8C0000] text-[#FFE100] text-[11px] font-extrabold hover:bg-[#260000] transition cursor-pointer outline-none"
                     >
                       Tambah
                     </button>
                   </div>
-                </div>
+                </form>
               )}
             </div>
           )}

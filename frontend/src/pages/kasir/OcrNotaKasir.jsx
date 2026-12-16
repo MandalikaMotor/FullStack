@@ -20,12 +20,6 @@ import { scanNota, importOcrTransaction } from '../../services/ocrService';
 
 
 
-const MEKANIK_OPTIONS = [
-  'Dedi (Mekanik Senior)',
-  'Rafi (Mekanik Umum)',
-  'Budi (Spesialis Kelistrikan)',
-];
-
 const PAYMENT_OPTIONS = ['Tunai', 'QRIS', 'VA BCA', 'VA Mandiri'];
 
 // Parser teks mentah hasil OCR menjadi struktur data nota bengkel
@@ -52,12 +46,12 @@ export default function OcrNotaKasir() {
     try {
       return (
         JSON.parse(localStorage.getItem('user')) || {
-          name: 'Kasir Mandalika',
+          name: 'Kasir',
           role: 'kasir',
         }
       );
     } catch {
-      return { name: 'Kasir Mandalika', role: 'kasir' };
+      return { name: 'Kasir', role: 'kasir' };
     }
   })();
 
@@ -68,6 +62,7 @@ export default function OcrNotaKasir() {
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanDone, setScanDone] = useState(false);
+  const [ocrError, setOcrError] = useState('');
   const [rawOcrText, setRawOcrText] = useState('');
   const [showRawText, setShowRawText] = useState(false);
 
@@ -77,7 +72,7 @@ export default function OcrNotaKasir() {
   const [pelanggan, setPelanggan] = useState('');
   const [motor, setMotor] = useState('');
   const [platNomor, setPlatNomor] = useState('');
-  const [mekanik, setMekanik] = useState(MEKANIK_OPTIONS[0]);
+  const [mekanik, setMekanik] = useState('');
   const [metode, setMetode] = useState('Tunai');
   const [items, setItems] = useState([]);
 
@@ -157,6 +152,7 @@ export default function OcrNotaKasir() {
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setScanDone(false);
+    setOcrError('');
     setSaveBanner(null);
   };
 
@@ -173,9 +169,14 @@ export default function OcrNotaKasir() {
     setIsScanning(true);
     setScanDone(false);
     setScanProgress(15);
+    setOcrError('');
     setSaveBanner(null);
     setErrorMessage('');
     setItems([]);
+
+    const progressTimer = setInterval(() => {
+      setScanProgress((prev) => (prev < 88 ? prev + 12 : prev));
+    }, 220);
 
     try {
       const result = await scanNota(selectedFile);
@@ -238,6 +239,7 @@ export default function OcrNotaKasir() {
 
       setScanProgress(0);
     } finally {
+      clearInterval(progressTimer);
       operationLock.current = false;
       setIsScanning(false);
     }
@@ -425,6 +427,23 @@ export default function OcrNotaKasir() {
             type="button"
             onClick={() => setSaveBanner(null)}
             className="px-3.5 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-xs font-bold cursor-pointer self-end sm:self-auto"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Notifikasi Error OCR */}
+      {ocrError && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertCircle size={20} className="text-red-600 shrink-0 mt-0.5" />
+            <p className="text-xs sm:text-sm font-bold text-red-800">{ocrError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOcrError('')}
+            className="px-3 py-1 rounded-full bg-white border border-red-200 text-red-700 text-xs font-bold cursor-pointer shrink-0"
           >
             Tutup
           </button>
@@ -665,10 +684,12 @@ export default function OcrNotaKasir() {
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Mekanik yang Menangani
                   </label>
-                  <CustomSelect
+                  <input
+                    type="text"
                     value={mekanik}
-                    onChange={setMekanik}
-                    options={MEKANIK_OPTIONS}
+                    onChange={(e) => setMekanik(e.target.value)}
+                    placeholder="Nama mekanik (opsional)"
+                    className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-[#FBF8F8] rounded-xl font-semibold text-[#260000] outline-none focus:ring-2 focus:ring-[#8C0000]/25"
                   />
                 </div>
               </div>

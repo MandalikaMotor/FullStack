@@ -12,58 +12,6 @@ import {
 } from 'lucide-react';
 import { formatRupiah } from '../utils/formatRupiah';
 
-const DAILY_BARS = [
-  { hari: '1', nilai: 5.6, highlight: false },
-  { hari: '2', nilai: 6.2, highlight: false },
-  { hari: '3', nilai: 5.1, highlight: false },
-  { hari: '4', nilai: 5.9, highlight: false },
-  { hari: '5', nilai: 6.8, highlight: false },
-  { hari: '6', nilai: 7.1, highlight: true },
-  { hari: '7', nilai: 4.2, highlight: false },
-  { hari: '8', nilai: 5.4, highlight: false },
-  { hari: '9', nilai: 6.0, highlight: false },
-  { hari: '10', nilai: 6.5, highlight: false },
-  { hari: '11', nilai: 4.8, highlight: false },
-  { hari: '12', nilai: 4.9, highlight: false },
-];
-
-const CATEGORY_ROWS = [
-  { kategori: 'Servis', porsi: '58%', pendapatan: 39701000 },
-  { kategori: 'Suku cadang', porsi: '27%', pendapatan: 18481500 },
-  { kategori: 'Oli', porsi: '15%', pendapatan: 10267500 },
-];
-
-const PAYMENT_BREAKDOWN = [
-  {
-    metode: 'QRIS',
-    persen: 52,
-    trx: 162,
-    barColor: 'bg-[#8C0000]',
-    widthClass: 'w-[78%]',
-  },
-  {
-    metode: 'Tunai',
-    persen: 31,
-    trx: 97,
-    barColor: 'bg-[#FFE100]',
-    widthClass: 'w-[52%]',
-  },
-  {
-    metode: 'Virtual Account',
-    persen: 17,
-    trx: 53,
-    barColor: 'bg-[#260000]',
-    widthClass: 'w-[30%]',
-  },
-];
-
-const SAMPLE_TRANSACTIONS = [
-  { kode: 'MM-20261112-001', tanggal: '12 Nov 2026', layanan: 'Servis CVT & Oli MPX2', metode: 'QRIS', total: 245000 },
-  { kode: 'MM-20261112-002', tanggal: '12 Nov 2026', layanan: 'Ganti Kampas Rem & Busi', metode: 'Tunai', total: 165000 },
-  { kode: 'MM-20261112-003', tanggal: '12 Nov 2026', layanan: 'Servis Besar & Ban Depan', metode: 'VA BCA', total: 1850000 },
-  { kode: 'MM-20261112-004', tanggal: '12 Nov 2026', layanan: 'Cek Kelistrikan & Aki', metode: 'QRIS', total: 390000 },
-];
-
 function buildMinimalPdfBlob({ title, period, printedBy, totalText, countText }) {
   const escapePdf = (str) =>
     String(str)
@@ -113,13 +61,17 @@ export default function ReportPreviewModal({
   isOpen,
   onClose,
   reportTitle = 'Laporan Transaksi',
-  periodLabel = '1 – 12 November 2026',
-  printedDateLabel = 'Dicetak 12 Nov 2026',
-  printedBy = 'Bocil Kematian',
-  totalPendapatan = 68450000,
-  jumlahTransaksi = 312,
-  rataRataTransaksi = 219000,
-  transaksiTertinggi = 1850000,
+  periodLabel = '-',
+  printedDateLabel = '-',
+  printedBy = '-',
+  totalPendapatan = 0,
+  jumlahTransaksi = 0,
+  rataRataTransaksi = 0,
+  transaksiTertinggi = 0,
+  dailyBars = [],
+  categoryRows = [],
+  paymentBreakdown = [],
+  transactions = [],
 }) {
   const [zoom, setZoom] = useState(100);
   const [page, setPage] = useState(1);
@@ -175,7 +127,7 @@ export default function ReportPreviewModal({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const maxBarVal = 8;
+  const maxBarVal = Math.max(1, ...dailyBars.map((b) => Number(b.nilai) || 0));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5 overflow-y-auto">
@@ -461,43 +413,43 @@ export default function ReportPreviewModal({
                                 Pendapatan Harian (juta rupiah)
                               </h5>
 
-                              <div className="flex items-end gap-2 pt-4">
-                                <div className="flex flex-col justify-between h-28 text-[9px] text-gray-400 pr-1 select-none">
-                                  <span>8</span>
-                                  <span>6</span>
-                                  <span>4</span>
-                                  <span>2</span>
-                                  <span>0</span>
+                              {dailyBars.length === 0 ? (
+                                <div className="h-28 flex items-center justify-center text-[11px] text-gray-400">
+                                  Belum ada data grafik pendapatan.
                                 </div>
+                              ) : (
+                                <>
+                                  <div className="flex items-end gap-2 pt-4">
+                                    <div className="flex-1 grid grid-cols-12 gap-1.5 items-end h-28 border-b border-gray-200 pb-0.5">
+                                      {dailyBars.map((b) => {
+                                        const pct = Math.min(100, Math.round((b.nilai / maxBarVal) * 100));
+                                        return (
+                                          <div
+                                            key={b.hari}
+                                            className="flex flex-col items-center justify-end h-full"
+                                          >
+                                            <span className="text-[8px] font-bold text-[#260000] mb-0.5">
+                                              {String(b.nilai).replace('.', ',')}
+                                            </span>
+                                            <div
+                                              style={{ height: `${pct}%` }}
+                                              className={`w-full rounded-t-xs ${
+                                                b.highlight ? 'bg-[#FFE100]' : 'bg-[#8C0000]'
+                                              }`}
+                                            />
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
 
-                                <div className="flex-1 grid grid-cols-12 gap-1.5 items-end h-28 border-b border-gray-200 pb-0.5">
-                                  {DAILY_BARS.map((b) => {
-                                    const pct = Math.min(100, Math.round((b.nilai / maxBarVal) * 100));
-                                    return (
-                                      <div
-                                        key={b.hari}
-                                        className="flex flex-col items-center justify-end h-full"
-                                      >
-                                        <span className="text-[8px] font-bold text-[#260000] mb-0.5">
-                                          {String(b.nilai).replace('.', ',')}
-                                        </span>
-                                        <div
-                                          style={{ height: `${pct}%` }}
-                                          className={`w-full rounded-t-xs ${
-                                            b.highlight ? 'bg-[#FFE100]' : 'bg-[#8C0000]'
-                                          }`}
-                                        />
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-12 gap-1.5 pl-5 text-[9px] text-gray-500 font-semibold text-center">
-                                {DAILY_BARS.map((b) => (
-                                  <span key={b.hari}>{b.hari}</span>
-                                ))}
-                              </div>
+                                  <div className="grid grid-cols-12 gap-1.5 text-[9px] text-gray-500 font-semibold text-center">
+                                    {dailyBars.map((b) => (
+                                      <span key={b.hari}>{b.hari}</span>
+                                    ))}
+                                  </div>
+                                </>
+                              )}
                             </div>
                           )}
 
@@ -520,17 +472,25 @@ export default function ReportPreviewModal({
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-50">
-                                  {CATEGORY_ROWS.map((row) => (
-                                    <tr key={row.kategori}>
-                                      <td className="py-2 font-bold text-[#260000]">
-                                        {row.kategori}
-                                      </td>
-                                      <td className="py-2 text-gray-500">{row.porsi}</td>
-                                      <td className="py-2 text-right font-extrabold text-[#260000]">
-                                        {formatRupiah(row.pendapatan)}
+                                  {categoryRows.length === 0 ? (
+                                    <tr>
+                                      <td colSpan={3} className="py-4 text-center text-gray-400">
+                                        Belum ada data kategori.
                                       </td>
                                     </tr>
-                                  ))}
+                                  ) : (
+                                    categoryRows.map((row) => (
+                                      <tr key={row.kategori}>
+                                        <td className="py-2 font-bold text-[#260000]">
+                                          {row.kategori}
+                                        </td>
+                                        <td className="py-2 text-gray-500">{row.porsi}</td>
+                                        <td className="py-2 text-right font-extrabold text-[#260000]">
+                                          {formatRupiah(row.pendapatan)}
+                                        </td>
+                                      </tr>
+                                    ))
+                                  )}
                                 </tbody>
                               </table>
                             </div>
@@ -545,26 +505,33 @@ export default function ReportPreviewModal({
                             Metode Pembayaran
                           </h5>
 
-                          <div className="space-y-2">
-                            {PAYMENT_BREAKDOWN.map((pm) => (
-                              <div
-                                key={pm.metode}
-                                className="grid grid-cols-12 items-center gap-2 text-[11px]"
-                              >
-                                <span className="col-span-3 font-bold text-[#260000]">
-                                  {pm.metode}
-                                </span>
-                                <div className="col-span-6 h-2.5 rounded-full bg-gray-100 overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${pm.barColor} ${pm.widthClass}`}
-                                  />
+                          {paymentBreakdown.length === 0 ? (
+                            <p className="text-[11px] text-gray-400">
+                              Belum ada data metode pembayaran.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {paymentBreakdown.map((pm) => (
+                                <div
+                                  key={pm.metode}
+                                  className="grid grid-cols-12 items-center gap-2 text-[11px]"
+                                >
+                                  <span className="col-span-3 font-bold text-[#260000]">
+                                    {pm.metode}
+                                  </span>
+                                  <div className="col-span-6 h-2.5 rounded-full bg-gray-100 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${pm.barColor || 'bg-[#8C0000]'} ${pm.widthClass || ''}`}
+                                      style={!pm.widthClass ? { width: `${pm.persen || 0}%` } : undefined}
+                                    />
+                                  </div>
+                                  <span className="col-span-3 text-right font-bold text-[#260000]">
+                                    {pm.persen}% · {pm.trx} trx
+                                  </span>
                                 </div>
-                                <span className="col-span-3 text-right font-bold text-[#260000]">
-                                  {pm.persen}% · {pm.trx} trx
-                                </span>
-                              </div>
-                            ))}
-                          </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </>
@@ -585,17 +552,25 @@ export default function ReportPreviewModal({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                          {SAMPLE_TRANSACTIONS.map((trx) => (
-                            <tr key={trx.kode}>
-                              <td className="py-2 font-bold text-[#260000]">{trx.kode}</td>
-                              <td className="py-2 text-gray-500">{trx.tanggal}</td>
-                              <td className="py-2 text-gray-700">{trx.layanan}</td>
-                              <td className="py-2 font-semibold">{trx.metode}</td>
-                              <td className="py-2 text-right font-extrabold text-[#8C0000]">
-                                {formatRupiah(trx.total)}
+                          {transactions.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className="py-6 text-center text-gray-400">
+                                Belum ada transaksi pada periode ini.
                               </td>
                             </tr>
-                          ))}
+                          ) : (
+                            transactions.map((trx) => (
+                              <tr key={trx.kode}>
+                                <td className="py-2 font-bold text-[#260000]">{trx.kode}</td>
+                                <td className="py-2 text-gray-500">{trx.tanggal}</td>
+                                <td className="py-2 text-gray-700">{trx.layanan}</td>
+                                <td className="py-2 font-semibold">{trx.metode}</td>
+                                <td className="py-2 text-right font-extrabold text-[#8C0000]">
+                                  {formatRupiah(trx.total)}
+                                </td>
+                              </tr>
+                            ))
+                          )}
                         </tbody>
                       </table>
                     </div>

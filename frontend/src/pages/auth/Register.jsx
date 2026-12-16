@@ -216,7 +216,7 @@ export default function Register() {
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="kasir.mandalika"
+                    placeholder="Masukkan username"
                     className="w-full pl-9 pr-3 py-2.5 text-sm bg-[#F5F1F1] border-2 border-transparent focus:border-[#FFE100] focus:bg-white rounded-xl outline-none transition"
                   />
                 </div>

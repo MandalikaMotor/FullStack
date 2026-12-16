@@ -18,8 +18,8 @@ import {
 const INITIAL_SETTINGS = {
   profile: {
     namaBengkel: 'Mandalika Motor',
-    noWhatsapp: '0812-xxxx-xxxx',
-    alamat: 'Lombok Tengah, NTB',
+    noWhatsapp: '',
+    alamat: '',
     jamOperasional: '08.00 – 16.00 WITA',
   },
   cashierRules: {
@@ -44,7 +44,7 @@ const INITIAL_SETTINGS = {
   backup: {
     autoBackup: true,
     frequency: 'Harian (22.00 WITA)',
-    lastBackup: '4 Desember 2026, 22.00 WITA',
+    lastBackup: 'Belum ada',
   },
 };
 

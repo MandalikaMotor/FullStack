@@ -54,7 +54,7 @@ function formatJutaLabel(nominal) {
 }
 
 function formatMonthIndo(ym) {
-  if (!ym) return 'Nov 2026';
+  if (!ym) return '-';
   const [yr, mo] = ym.split('-');
   const idx = Number(mo) - 1;
   return `${MONTHS_FULL_ID[idx] || mo} ${yr}`;
@@ -128,11 +128,13 @@ function YearDropdown({ value, onChange, prefix = '' }) {
   );
 }
 
-/* 2. Custom Dropdown Bulan (menggantikan popup biru browser pada image_5907cb) */
+/* 2. Custom Dropdown Bulan */
 function MonthPickerDropdown({ value, onChange }) {
+  const now = new Date();
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const [open, setOpen] = useState(false);
-  const [selYear, selMonth] = (value || '2026-01').split('-');
-  const [viewYear, setViewYear] = useState(selYear || '2026');
+  const [selYear, selMonth] = (value || currentYm).split('-');
+  const [viewYear, setViewYear] = useState(selYear || String(CURRENT_YEAR));
   const boxRef = useRef(null);
 
   useOutsideClose(boxRef, () => setOpen(false));
@@ -162,7 +164,6 @@ function MonthPickerDropdown({ value, onChange }) {
 
       {open && (
         <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-64 bg-white rounded-xl border border-[#260000]/15 shadow-lg p-3 z-40">
-          {/* Header Navigasi Tahun */}
           <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#F4F5F7] mb-2.5">
             <button
               type="button"
@@ -185,12 +186,11 @@ function MonthPickerDropdown({ value, onChange }) {
             </button>
           </div>
 
-          {/* Grid 12 Bulan */}
           <div className="grid grid-cols-4 gap-1.5">
             {MONTHS_ID.map((mName, idx) => {
               const mm = String(idx + 1).padStart(2, '0');
               const isSelected = viewYear === selYear && mm === selMonth;
-              const isCurrentDec2026 = viewYear === '2026' && mm === '12';
+              const isCurrentMonth = `${viewYear}-${mm}` === currentYm;
 
               return (
                 <button
@@ -200,7 +200,7 @@ function MonthPickerDropdown({ value, onChange }) {
                   className={`py-2 rounded-lg text-xs font-extrabold transition cursor-pointer ${
                     isSelected
                       ? 'bg-[#8C0000] text-[#FFE100] shadow-2xs'
-                      : isCurrentDec2026
+                      : isCurrentMonth
                       ? 'border border-[#260000]/30 text-[#260000] hover:bg-[#F4F5F7]'
                       : 'text-[#260000] hover:bg-[#F4F5F7]'
                   }`}
@@ -211,12 +211,11 @@ function MonthPickerDropdown({ value, onChange }) {
             })}
           </div>
 
-          {/* Footer Cepat */}
           <div className="flex items-center justify-between pt-2.5 mt-2.5 border-t border-[#260000]/10 text-[11px] font-bold">
             <button
               type="button"
               onClick={() => {
-                onChange('2026-01');
+                onChange(`${CURRENT_YEAR}-01`);
                 setOpen(false);
               }}
               className="text-[#260000]/65 hover:text-[#8C0000] cursor-pointer"
@@ -226,12 +225,12 @@ function MonthPickerDropdown({ value, onChange }) {
             <button
               type="button"
               onClick={() => {
-                onChange('2026-12');
+                onChange(currentYm);
                 setOpen(false);
               }}
               className="text-[#8C0000] hover:underline cursor-pointer"
             >
-              Bulan ini (Des 2026)
+              Bulan ini
             </button>
           </div>
         </div>
@@ -244,8 +243,13 @@ function MonthPickerDropdown({ value, onChange }) {
 function DatePickerDropdown({ value, onChange }) {
   const [open, setOpen] = useState(false);
   const parsed = useMemo(() => {
-    const [y, m, d] = (value || '2026-11-01').split('-').map(Number);
-    return { year: y || 2026, month: (m || 11) - 1, day: d || 1 };
+    const now = new Date();
+    const [y, m, d] = (value || '').split('-').map(Number);
+    return {
+      year: y || now.getFullYear(),
+      month: (m || now.getMonth() + 1) - 1,
+      day: d || now.getDate(),
+    };
   }, [value]);
 
   const [viewYear, setViewYear] = useState(parsed.year);
@@ -286,6 +290,10 @@ function DatePickerDropdown({ value, onChange }) {
     onChange(`${viewYear}-${mm}-${dd}`);
     setOpen(false);
   };
+
+  const todayObj = new Date();
+  const todayIso = `${todayObj.getFullYear()}-${String(todayObj.getMonth() + 1).padStart(2, '0')}-${String(todayObj.getDate()).padStart(2, '0')}`;
+  const monthStartIso = `${todayObj.getFullYear()}-${String(todayObj.getMonth() + 1).padStart(2, '0')}-01`;
 
   return (
     <div ref={boxRef} className="relative inline-block">
@@ -360,7 +368,7 @@ function DatePickerDropdown({ value, onChange }) {
             <button
               type="button"
               onClick={() => {
-                onChange('2026-11-01');
+                onChange(monthStartIso);
                 setOpen(false);
               }}
               className="text-[#260000]/65 hover:text-[#8C0000] cursor-pointer"
@@ -370,7 +378,7 @@ function DatePickerDropdown({ value, onChange }) {
             <button
               type="button"
               onClick={() => {
-                onChange('2026-12-15');
+                onChange(todayIso);
                 setOpen(false);
               }}
               className="text-[#8C0000] hover:underline cursor-pointer"
@@ -406,16 +414,21 @@ export default function DashboardOwner() {
     }
   })();
 
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const monthStartIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
   const [period, setPeriod] = useState('Bulan'); // 'Hari' | 'Minggu' | 'Bulan' | 'Tahun' | 'Rentang'
   const [selectedYear, setSelectedYear] = useState(String(CURRENT_YEAR));
 
   const [rangeScope, setRangeScope] = useState('Bulan'); // 'Tanggal' | 'Bulan' | 'Tahun'
-  const [rangeDateFrom, setRangeDateFrom] = useState('2026-11-01');
-  const [rangeDateTo, setRangeDateTo] = useState('2026-11-30');
-  const [rangeMonthFrom, setRangeMonthFrom] = useState('2026-01');
-  const [rangeMonthTo, setRangeMonthTo] = useState('2026-12');
-  const [rangeYearFrom, setRangeYearFrom] = useState('2024');
-  const [rangeYearTo, setRangeYearTo] = useState('2026');
+  const [rangeDateFrom, setRangeDateFrom] = useState(monthStartIso);
+  const [rangeDateTo, setRangeDateTo] = useState(todayIso);
+  const [rangeMonthFrom, setRangeMonthFrom] = useState(`${CURRENT_YEAR}-01`);
+  const [rangeMonthTo, setRangeMonthTo] = useState(currentYm);
+  const [rangeYearFrom, setRangeYearFrom] = useState(String(CURRENT_YEAR - 2));
+  const [rangeYearTo, setRangeYearTo] = useState(String(CURRENT_YEAR));
 
   const [activeCard, setActiveCard] = useState('pendapatan');
   const [methodFilter, setMethodFilter] = useState('Semua');
@@ -466,7 +479,6 @@ export default function DashboardOwner() {
         groupBy: 'day',
       };
     }
-
     if (period === 'Tahun') {
       return {
         startDate: `${selectedYear}-01-01`,
@@ -482,7 +494,6 @@ export default function DashboardOwner() {
         groupBy: 'day',
       };
     }
-
     if (rangeScope === 'Bulan') {
       return {
         startDate: `${rangeMonthFrom}-01`,
@@ -506,6 +517,8 @@ export default function DashboardOwner() {
     rangeMonthTo,
     rangeYearFrom,
     rangeYearTo,
+    todayIso,
+    currentYm,
   ]);
 
   useEffect(() => {
@@ -652,7 +665,6 @@ export default function DashboardOwner() {
   const displayLowStockRows = analytics?.low_stock || [];
   const lowStockCount = displayLowStockRows.length;
   const hasLowStock = lowStockCount > 0;
-
   const totalNominalMetode = currentPeriod.metodeDonut.reduce(
     (sum, row) => sum + row.nominal, 0
   );
@@ -731,7 +743,7 @@ export default function DashboardOwner() {
 
   const displayedTransactions = recentTransactions.filter((t) => {
     if (methodFilter === 'Semua') return true;
-    if (methodFilter === 'VA') return t.metode === 'Transfer';
+    if (methodFilter === 'VA') return t.metode === 'Transfer' || (t.metode || '').startsWith('VA');
     return t.metode === methodFilter;
   });
 
@@ -939,47 +951,55 @@ export default function DashboardOwner() {
           </div>
 
           <div className="p-5 h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={currentPeriod.trenPendapatan}
-                margin={{ top: 14, right: 12, left: -12, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="mandalikaTrendFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#8C0000" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#8C0000" stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 11, fill: '#260000' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#260000' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip content={<JutaTooltip suffix=" jt" />} />
-                <Area
-                  type="monotone"
-                  dataKey="nilai"
-                  stroke="#8C0000"
-                  strokeWidth={2.5}
-                  fill="url(#mandalikaTrendFill)"
-                />
-                <ReferenceDot
-                  x={currentPeriod.peakPoint.label}
-                  y={currentPeriod.peakPoint.nilai}
-                  r={5}
-                  fill="#FFE100"
-                  stroke="#260000"
-                  strokeWidth={2}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {currentPeriod.trenPendapatan.length === 0 ? (
+              <div className="h-full rounded-lg bg-[#F4F5F7] border border-dashed border-[#260000]/15 flex items-center justify-center text-xs font-semibold text-[#260000]/55">
+                Belum ada data tren pendapatan untuk periode ini.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={currentPeriod.trenPendapatan}
+                  margin={{ top: 14, right: 12, left: -12, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="mandalikaTrendFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#8C0000" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="#8C0000" stopOpacity={0.01} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11, fill: '#260000' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#260000' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip content={<JutaTooltip suffix=" jt" />} />
+                  <Area
+                    type="monotone"
+                    dataKey="nilai"
+                    stroke="#8C0000"
+                    strokeWidth={2.5}
+                    fill="url(#mandalikaTrendFill)"
+                  />
+                  {currentPeriod.peakPoint && (
+                    <ReferenceDot
+                      x={currentPeriod.peakPoint.label}
+                      y={currentPeriod.peakPoint.nilai}
+                      r={5}
+                      fill="#FFE100"
+                      stroke="#260000"
+                      strokeWidth={2}
+                    />
+                  )}
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -996,46 +1016,54 @@ export default function DashboardOwner() {
           </div>
 
           <div className="p-5 flex items-center justify-between gap-3 flex-1">
-            <div className="relative w-36 h-36 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={currentPeriod.metodeDonut}
-                    dataKey="persen"
-                    nameKey="nama"
-                    innerRadius={42}
-                    outerRadius={62}
-                    stroke="none"
-                    paddingAngle={1}
-                  >
-                    {currentPeriod.metodeDonut.map((entry) => (
-                      <Cell key={entry.nama} fill={entry.fill} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-lg font-extrabold text-[#260000] leading-none tabular-nums">
-                  {numericTrxCount.toLocaleString('id-ID')}
-                </span>
-                <span className="text-[10px] text-[#260000]/60 mt-1">transaksi</span>
+            {currentPeriod.metodeDonut.length === 0 ? (
+              <div className="w-full py-10 text-center text-xs font-semibold text-[#260000]/55">
+                Belum ada data metode pembayaran.
               </div>
-            </div>
-
-            <div className="flex-1 space-y-2.5 text-xs">
-              {currentPeriod.metodeDonut.map((m) => (
-                <div key={m.nama} className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      style={{ backgroundColor: m.fill }}
-                      className="w-2.5 h-2.5 rounded-xs shrink-0 border border-[#260000]/15"
-                    />
-                    <span className="font-semibold text-[#260000] truncate">{m.nama}</span>
+            ) : (
+              <>
+                <div className="relative w-36 h-36 shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={currentPeriod.metodeDonut}
+                        dataKey="persen"
+                        nameKey="nama"
+                        innerRadius={42}
+                        outerRadius={62}
+                        stroke="none"
+                        paddingAngle={1}
+                      >
+                        {currentPeriod.metodeDonut.map((entry) => (
+                          <Cell key={entry.nama} fill={entry.fill} />
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-lg font-extrabold text-[#260000] leading-none tabular-nums">
+                      {numericTrxCount.toLocaleString('id-ID')}
+                    </span>
+                    <span className="text-[10px] text-[#260000]/60 mt-1">transaksi</span>
                   </div>
-                  <span className="font-extrabold text-[#260000] tabular-nums">{m.persen}%</span>
                 </div>
-              ))}
-            </div>
+
+                <div className="flex-1 space-y-2.5 text-xs">
+                  {currentPeriod.metodeDonut.map((m) => (
+                    <div key={m.nama} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          style={{ backgroundColor: m.fill }}
+                          className="w-2.5 h-2.5 rounded-xs shrink-0 border border-[#260000]/15"
+                        />
+                        <span className="font-semibold text-[#260000] truncate">{m.nama}</span>
+                      </div>
+                      <span className="font-extrabold text-[#260000] tabular-nums">{m.persen}%</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="px-5 py-2.5 bg-[#F4F5F7] border-t border-[#260000]/10 flex items-center justify-between text-[11px]">
@@ -1056,32 +1084,38 @@ export default function DashboardOwner() {
           </div>
 
           <div className="p-5 space-y-4">
-            {currentPeriod.topSpareparts.map((sp, idx) => {
-              const pct = Math.max(12, Math.round((sp.terjual / maxSparepartSold) * 100));
-              const barColor =
-                idx === 0
-                  ? 'bg-[#8C0000]'
-                  : idx < 3
-                  ? 'bg-[#8C0000]/80'
-                  : 'bg-[#4A0000]/55';
+            {currentPeriod.topSpareparts.length === 0 ? (
+              <div className="py-12 text-center text-xs font-semibold text-[#260000]/55">
+                Belum ada data penjualan suku cadang.
+              </div>
+            ) : (
+              currentPeriod.topSpareparts.map((sp, idx) => {
+                const pct = Math.max(12, Math.round((sp.terjual / maxSparepartSold) * 100));
+                const barColor =
+                  idx === 0
+                    ? 'bg-[#8C0000]'
+                    : idx < 3
+                    ? 'bg-[#8C0000]/80'
+                    : 'bg-[#4A0000]/55';
 
-              return (
-                <div key={sp.nama} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs gap-2">
-                    <span className="font-semibold text-[#260000] truncate">{sp.nama}</span>
-                    <span className="font-extrabold text-[#260000] tabular-nums shrink-0">
-                      {sp.terjual}
-                    </span>
+                return (
+                  <div key={sp.nama} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-[#260000] truncate">{sp.nama}</span>
+                      <span className="font-extrabold text-[#260000] tabular-nums shrink-0">
+                        {sp.terjual}
+                      </span>
+                    </div>
+                    <div className="w-full h-3.5 bg-[#F4F5F7] rounded-full overflow-hidden">
+                      <div
+                        style={{ width: `${pct}%` }}
+                        className={`h-full rounded-full ${barColor} transition-all duration-300`}
+                      />
+                    </div>
                   </div>
-                  <div className="w-full h-3.5 bg-[#F4F5F7] rounded-full overflow-hidden">
-                    <div
-                      style={{ width: `${pct}%` }}
-                      className={`h-full rounded-full ${barColor} transition-all duration-300`}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -1092,34 +1126,40 @@ export default function DashboardOwner() {
           </div>
 
           <div className="p-5 h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={currentPeriod.kategoriPendapatan}
-                margin={{ top: 18, right: 8, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
-                <XAxis
-                  dataKey="kategori"
-                  tick={{ fontSize: 11, fill: '#260000' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#260000' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  content={<JutaTooltip suffix=" jt" />}
-                  cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
-                />
-                <Bar dataKey="nilai" radius={[6, 6, 0, 0]} maxBarSize={48}>
-                  {currentPeriod.kategoriPendapatan.map((item) => (
-                    <Cell key={item.kategori} fill={item.fill} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            {currentPeriod.kategoriPendapatan.length === 0 ? (
+              <div className="h-full rounded-lg bg-[#F4F5F7] border border-dashed border-[#260000]/15 flex items-center justify-center text-xs font-semibold text-[#260000]/55">
+                Belum ada data pendapatan per kategori.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={currentPeriod.kategoriPendapatan}
+                  margin={{ top: 18, right: 8, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                  <XAxis
+                    dataKey="kategori"
+                    tick={{ fontSize: 11, fill: '#260000' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#260000' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    content={<JutaTooltip suffix=" jt" />}
+                    cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
+                  />
+                  <Bar dataKey="nilai" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                    {currentPeriod.kategoriPendapatan.map((item) => (
+                      <Cell key={item.kategori} fill={item.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
       </div>
@@ -1138,39 +1178,45 @@ export default function DashboardOwner() {
           </div>
 
           <div className="p-5 h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={currentPeriod.jamRamai}
-                margin={{ top: 14, right: 8, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
-                <XAxis
-                  dataKey="jam"
-                  tick={{ fontSize: 11, fill: '#260000' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#260000' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  content={<JutaTooltip suffix=" nota" />}
-                  cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
-                />
-                <Bar dataKey="jumlah" radius={[6, 6, 0, 0]} maxBarSize={42}>
-                  {currentPeriod.jamRamai.map((row) => (
-                    <Cell
-                      key={row.jam}
-                      fill={row.isPeak ? '#FFE100' : '#8C0000'}
-                      stroke={row.isPeak ? '#8C0000' : 'none'}
-                      strokeWidth={row.isPeak ? 1.5 : 0}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            {currentPeriod.jamRamai.length === 0 ? (
+              <div className="h-full rounded-lg bg-[#F4F5F7] border border-dashed border-[#260000]/15 flex items-center justify-center text-xs font-semibold text-[#260000]/55">
+                Belum ada data jam ramai transaksi.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={currentPeriod.jamRamai}
+                  margin={{ top: 14, right: 8, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                  <XAxis
+                    dataKey="jam"
+                    tick={{ fontSize: 11, fill: '#260000' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#260000' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    content={<JutaTooltip suffix=" nota" />}
+                    cursor={{ fill: '#8C0000', fillOpacity: 0.05, radius: 6 }}
+                  />
+                  <Bar dataKey="jumlah" radius={[6, 6, 0, 0]} maxBarSize={42}>
+                    {currentPeriod.jamRamai.map((row) => (
+                      <Cell
+                        key={row.jam}
+                        fill={row.isPeak ? '#FFE100' : '#8C0000'}
+                        stroke="none"
+                        strokeWidth={0}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -1187,10 +1233,12 @@ export default function DashboardOwner() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-bold text-[#260000] text-sm">Stok Menipis</h3>
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#8C0000] opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#8C0000]" />
-                  </span>
+                  {hasLowStock && (
+                    <span className="relative flex h-2.5 w-2.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#8C0000] opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#8C0000]" />
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px] text-[#260000]/60">di bawah batas minimum</p>
               </div>
@@ -1204,28 +1252,34 @@ export default function DashboardOwner() {
             </div>
 
             <div className="p-5 space-y-3.5">
-              {displayLowStockRows.slice(0, 5).map((item) => {
-                const ratioPct = Math.min(
-                  100,
-                  Math.max(12, Math.round((item.stok / Math.max(1, item.minStok)) * 100))
-                );
-                return (
-                  <div key={item.nama} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs gap-2">
-                      <span className="font-semibold text-[#260000] truncate">{item.nama}</span>
-                      <span className="font-extrabold text-[#8C0000] tabular-nums shrink-0 animate-pulse">
-                        {item.stok}/{item.minStok}
-                      </span>
+              {displayLowStockRows.length === 0 ? (
+                <div className="py-8 text-center text-xs font-semibold text-[#260000]/55">
+                  Belum ada stok suku cadang yang menipis.
+                </div>
+              ) : (
+                displayLowStockRows.slice(0, 5).map((item) => {
+                  const ratioPct = Math.min(
+                    100,
+                    Math.max(12, Math.round((item.stok / Math.max(1, item.minStok)) * 100))
+                  );
+                  return (
+                    <div key={item.nama} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-semibold text-[#260000] truncate">{item.nama}</span>
+                        <span className="font-extrabold text-[#8C0000] tabular-nums shrink-0 animate-pulse">
+                          {item.stok}/{item.minStok}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-[#F4F5F7] rounded-full overflow-hidden">
+                        <div
+                          style={{ width: `${ratioPct}%` }}
+                          className="h-full bg-[#8C0000] rounded-full"
+                        />
+                      </div>
                     </div>
-                    <div className="w-full h-1.5 bg-[#F4F5F7] rounded-full overflow-hidden">
-                      <div
-                        style={{ width: `${ratioPct}%` }}
-                        className="h-full bg-[#8C0000] rounded-full"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -1289,37 +1343,25 @@ export default function DashboardOwner() {
           </Link>
         </div>
 
-        <div className="p-5 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs sm:text-sm">
-            <thead>
-              <tr className="text-[11px] font-bold uppercase border-b border-[#260000]/10">
-                <th className="py-2.5 pr-2">No Nota</th>
-                <th className="py-2.5 px-2">Waktu</th>
-                <th className="py-2.5 px-2">Kasir</th>
-                <th className="py-2.5 px-2">Metode</th>
-                <th className="py-2.5 px-2">Total</th>
-                <th className="py-2.5 pl-2 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#260000]/10">
+        {displayedTransactions.length === 0 ? (
+          <div className="p-8 text-center text-xs font-semibold text-[#260000]/55">
+            Belum ada transaksi tercatat.
+          </div>
+        ) : (
+          <>
+            {/* Tampilan Kartu Ringkas di Mobile (< md) */}
+            <div className="md:hidden p-4 space-y-2.5">
               {displayedTransactions.map((trx) => (
-                <tr key={trx.nota}>
-                  <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
-                    {trx.nota}
-                  </td>
-                  <td className="py-3 px-2 text-xs text-[#260000]/70 whitespace-nowrap tabular-nums">
-                    {trx.waktu}
-                  </td>
-                  <td className="py-3 px-2 font-semibold text-[#260000] whitespace-nowrap">
-                    {trx.kasir}
-                  </td>
-                  <td className="py-3 px-2 text-xs text-[#260000]/75">{trx.metode}</td>
-                  <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap tabular-nums">
-                    {formatRupiah(trx.total)}
-                  </td>
-                  <td className="py-3 pl-2 text-right">
+                <div
+                  key={trx.nota}
+                  className="rounded-xl border border-[#260000]/10 p-3 space-y-2 bg-[#FBF8F8]/50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#8C0000] break-all">
+                      {trx.nota}
+                    </span>
                     <span
-                      className={`inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
+                      className={`inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
                         trx.status === 'Menunggu'
                           ? 'bg-[#FFE100] text-[#8C0000] animate-pulse'
                           : 'bg-[#FFE100]/35 text-[#260000]'
@@ -1327,12 +1369,73 @@ export default function DashboardOwner() {
                     >
                       {trx.status}
                     </span>
-                  </td>
-                </tr>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-[#260000]/75 gap-2">
+                    <span className="font-semibold text-[#260000]">{trx.kasir}</span>
+                    <span>{trx.metode}</span>
+                    <span className="tabular-nums">{trx.waktu}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 border-t border-[#260000]/10">
+                    <span className="text-[11px] text-[#260000]/65 truncate">
+                      {trx.pelanggan}
+                    </span>
+                    <span className="text-sm font-extrabold text-[#260000] tabular-nums shrink-0">
+                      {formatRupiah(trx.total)}
+                    </span>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+
+            {/* Tampilan Tabel di Tablet & Desktop (>= md) */}
+            <div className="hidden md:block p-5 overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="text-[11px] font-bold uppercase border-b border-[#260000]/10">
+                    <th className="py-2.5 pr-2">No Nota</th>
+                    <th className="py-2.5 px-2">Waktu</th>
+                    <th className="py-2.5 px-2">Kasir</th>
+                    <th className="py-2.5 px-2">Metode</th>
+                    <th className="py-2.5 px-2">Total</th>
+                    <th className="py-2.5 pl-2 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#260000]/10">
+                  {displayedTransactions.map((trx) => (
+                    <tr key={trx.nota}>
+                      <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
+                        {trx.nota}
+                      </td>
+                      <td className="py-3 px-2 text-xs text-[#260000]/70 whitespace-nowrap tabular-nums">
+                        {trx.waktu}
+                      </td>
+                      <td className="py-3 px-2 font-semibold text-[#260000] whitespace-nowrap">
+                        {trx.kasir}
+                      </td>
+                      <td className="py-3 px-2 text-xs text-[#260000]/75">{trx.metode}</td>
+                      <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap tabular-nums">
+                        {formatRupiah(trx.total)}
+                      </td>
+                      <td className="py-3 pl-2 text-right">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
+                            trx.status === 'Menunggu'
+                              ? 'bg-[#FFE100] text-[#8C0000] animate-pulse'
+                              : 'bg-[#FFE100]/35 text-[#260000]'
+                          }`}
+                        >
+                          {trx.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -36,13 +36,15 @@ export default function AuthLayout({
         />
 
         {/* 2. Lapisan Merah Transparan (ubah /75 ke /65 agar gambar makin terlihat atau /85 agar lebih pekat) */}
-        <div className="absolute inset-0 bg-[#8C0000]/90" />
+        <div className="absolute inset-0 bg-[#8C0000]/60" />
 
         {/* 3. Konten Utama */}
         <div className="relative z-10">
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#FFE100] flex items-center justify-center shadow-xs mb-5">
-            <span className="text-2xl font-black text-[#8C0000]">M</span>
-          </div>
+        <img
+          src="/logo-mandalika.png"
+          alt="Mandalika Motor"
+          className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white p-1 object-contain mb-5 shadow-xs"
+        />
           <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
             Mandalika Motor
           </h1>
@@ -81,7 +83,7 @@ export default function AuthLayout({
                   return (
                     <div
                       key={idx}
-                      className="flex items-center gap-3 bg-[#260000]/45 px-4 py-2.5 rounded-lg border border-white/15"
+                      className="flex items-center gap-3 bg-[#260000]/80 px-4 py-2.5 rounded-lg border border-white/15"
                     >
                       <span className="w-7 h-7 rounded-lg bg-[#FFE100] text-[#8C0000] flex items-center justify-center shrink-0">
                         <Icon size={15} strokeWidth={2.5} />

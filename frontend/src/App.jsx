@@ -11,19 +11,26 @@ import {
   Settings,
   ScanText,
 } from 'lucide-react';
+
 import ProtectedRoute from './components/ProtectedRoute';
 import DashboardLayout from './layouts/DashboardLayout';
+
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
+
 import TransaksiKasir from './pages/shared/TransaksiKasir';
 import RiwayatTransaksi from './pages/shared/RiwayatTransaksi';
 import StokSparepart from './pages/shared/StokSparepart';
 import LaporanTransaksi from './pages/shared/LaporanTransaksi';
+
+import DashboardKasir from './pages/kasir/DashboardKasir';
 import OcrNotaKasir from './pages/kasir/OcrNotaKasir';
+
 import DashboardOwner from './pages/owner/DashboardOwner';
 import KelolaAkunKasir from './pages/owner/KelolaAkunKasir';
 import DeteksiAnomali from './pages/owner/DeteksiAnomali';
 import Pengaturan from './pages/owner/Pengaturan';
+
 import { getAnomalies } from './services/anomalyService';
 
 const kasirMenus = [
@@ -36,7 +43,14 @@ const kasirMenus = [
 ];
 
 function RoleAwareLayout() {
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user')) || {};
+    } catch {
+      return {};
+    }
+  })();
+
   const isOwner = user?.role === 'owner';
   const [anomalyBadge, setAnomalyBadge] = useState(0);
 
@@ -116,30 +130,63 @@ export default function App() {
         <Route path="/register" element={<Register />} />
 
         {/* Layout Persisten */}
-        <Route element={<ProtectedRoute allowedRoles={['kasir', 'owner']} />}>
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={['kasir', 'owner']} />
+          }
+        >
           <Route element={<RoleAwareLayout />}>
-            <Route path="/kasir/dashboard" element={<DashboardOwner />} />
+            {/* Rute Bersama */}
+            <Route
+              path="/riwayat"
+              element={<RiwayatTransaksi />}
+            />
+            <Route
+              path="/stok"
+              element={<StokSparepart />}
+            />
+            <Route
+              path="/laporan"
+              element={<LaporanTransaksi />}
+            />
+
             <Route path="/kasir/transaksi" element={<TransaksiKasir />} />
-            <Route path="/riwayat" element={<RiwayatTransaksi />} />
-            <Route path="/stok" element={<StokSparepart />} />
-            <Route path="/laporan" element={<LaporanTransaksi />} />
 
             {/* Rute Khusus Kasir */}
             <Route element={<ProtectedRoute allowedRoles={['kasir']} />}>
-              <Route path="/kasir/ocr-nota" element={<OcrNotaKasir />} />
+              <Route
+                path="/kasir/dashboard"
+                element={<DashboardKasir />}
+              />
+              <Route
+                path="/kasir/ocr-nota"
+                element={<OcrNotaKasir />}
+              />
             </Route>
 
             {/* Rute Khusus Owner */}
             <Route element={<ProtectedRoute allowedRoles={['owner']} />}>
-              <Route path="/owner/dashboard" element={<DashboardOwner />} />
-              <Route path="/owner/akun" element={<KelolaAkunKasir />} />
-              <Route path="/owner/anomali" element={<DeteksiAnomali />} />
-              <Route path="/owner/pengaturan" element={<Pengaturan />} />
+              <Route
+                path="/owner/dashboard"
+                element={<DashboardOwner />}
+              />
+              <Route
+                path="/owner/akun"
+                element={<KelolaAkunKasir />}
+              />
+              <Route
+                path="/owner/anomali"
+                element={<DeteksiAnomali />}
+              />
+              <Route
+                path="/owner/pengaturan"
+                element={<Pengaturan />}
+              />
             </Route>
           </Route>
         </Route>
 
-        {/* Fallback rute tidak dikenal */}
+        {/* Fallback */}
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>
