@@ -36,7 +36,7 @@ export default function AuthLayout({
         />
 
         {/* 2. Lapisan Merah Transparan (ubah /75 ke /65 agar gambar makin terlihat atau /85 agar lebih pekat) */}
-        <div className="absolute inset-0 bg-[#8C0000]/90" />
+        <div className="absolute inset-0 bg-[#8C0000]/60" />
 
         {/* 3. Konten Utama */}
         <div className="relative z-10">
@@ -83,7 +83,7 @@ export default function AuthLayout({
                   return (
                     <div
                       key={idx}
-                      className="flex items-center gap-3 bg-[#260000]/45 px-4 py-2.5 rounded-lg border border-white/15"
+                      className="flex items-center gap-3 bg-[#260000]/80 px-4 py-2.5 rounded-lg border border-white/15"
                     >
                       <span className="w-7 h-7 rounded-lg bg-[#FFE100] text-[#8C0000] flex items-center justify-center shrink-0">
                         <Icon size={15} strokeWidth={2.5} />
