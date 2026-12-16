@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import {
+  getWorkshopSettings,
+  updateWorkshopSettings,
+} from '../../services/settingsService';
 import {
   Store,
   ShieldCheck,
@@ -78,6 +82,32 @@ export default function Pengaturan() {
   const [savedSettings, setSavedSettings] = useState(INITIAL_SETTINGS);
   const [draft, setDraft] = useState(INITIAL_SETTINGS);
   const [statusBanner, setStatusBanner] = useState('');
+const [profileReady, setProfileReady] = useState(false);
+const [saving, setSaving] = useState(false);
+
+useEffect(() => {
+  const loadProfile = async () => {
+    try {
+      const data = await getWorkshopSettings();
+
+      const profile = {
+        namaBengkel: data.workshop_name ?? '',
+        noWhatsapp: data.whatsapp ?? '',
+        alamat: data.address ?? '',
+        jamOperasional: data.operating_hours ?? '',
+      };
+
+      setSavedSettings((prev) => ({ ...prev, profile }));
+      setDraft((prev) => ({ ...prev, profile }));
+      setProfileReady(true);
+    } catch (error) {
+      console.error('Gagal mengambil profil bengkel:', error);
+      setStatusBanner('Gagal memuat profil bengkel.');
+    }
+  };
+
+  loadProfile();
+}, []);
 
   const showToast = (msg) => {
     setStatusBanner(msg);
@@ -86,10 +116,42 @@ export default function Pengaturan() {
     }, 3000);
   };
 
-  const handleSave = () => {
-    setSavedSettings(draft);
-    showToast('Perubahan pengaturan berhasil disimpan.');
-  };
+ const handleSave = async () => {
+  if (saving) return;
+
+  if (activeTab !== 'profile') {
+    showToast('Pengaturan ini belum terhubung ke database.');
+    return;
+  }
+
+  if (!profileReady) {
+    showToast('Profil bengkel belum berhasil dimuat.');
+    return;
+  }
+
+  try {
+    setSaving(true);
+
+    const data = await updateWorkshopSettings(draft.profile);
+
+    const profile = {
+      namaBengkel: data.workshop_name ?? '',
+      noWhatsapp: data.whatsapp ?? '',
+      alamat: data.address ?? '',
+      jamOperasional: data.operating_hours ?? '',
+    };
+
+    setSavedSettings((prev) => ({ ...prev, profile }));
+    setDraft((prev) => ({ ...prev, profile }));
+
+    showToast('Profil bengkel berhasil disimpan.');
+  } catch (error) {
+    console.error('Gagal menyimpan profil bengkel:', error);
+    showToast('Gagal menyimpan profil bengkel.');
+  } finally {
+    setSaving(false);
+  }
+};
 
   const handleCancel = () => {
     setDraft(savedSettings);

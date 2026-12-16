@@ -14,6 +14,7 @@ const dashboardRoutes = require('./routes/dashboardRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const ocrRoutes = require('./routes/ocrRoutes');
 const anomalyRoutes = require('./routes/anomalyRoutes');
+const settingsRoutes = require('./routes/settingsRoutes');
 
 const app = express();
 
@@ -57,6 +58,9 @@ app.use('/api/ocr', ocrRoutes);
 
 // Route deteksi anomali
 app.use('/api/anomalies', anomalyRoutes);
+
+// Route pengaturan bengkel
+app.use('/api/settings', settingsRoutes);
 
 const PORT = process.env.PORT || 3000;
 
