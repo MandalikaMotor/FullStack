@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { Plus, Search, AlertTriangle, FileText, Pencil, Trash2, X } from 'lucide-react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { Plus, Search, AlertTriangle, FileText, Pencil, Trash2, X, Eye, Download, Printer, ChevronLeft, ChevronRight, Minus, ArrowLeft } from 'lucide-react';
 import {
   getSpareparts,
   addNewSparepart,
@@ -14,9 +14,594 @@ import CustomSelect from '../../components/CustomSelect';
 const CATEGORY_STORAGE_KEY = 'mandalika_sparepart_categories_v1';
 const DEFAULT_CATEGORIES = ['Mesin', 'Rem', 'Kelistrikan', 'Oli & Cairan', 'Ban & Roda'];
 
+function loadLogoImage(src = '/logo-mandalika.png') {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const cleanText = String(text || '');
+  if (!cleanText) return [''];
+  const words = cleanText.split(/\s+/);
+  const lines = [];
+  let current = '';
+
+  words.forEach((word) => {
+    const testLine = current ? `${current} ${word}` : word;
+    if (ctx.measureText(testLine).width <= maxWidth) {
+      current = testLine;
+    } else {
+      if (current) lines.push(current);
+      if (ctx.measureText(word).width > maxWidth) {
+        let chunk = '';
+        for (let i = 0; i < word.length; i += 1) {
+          const nextChunk = chunk + word[i];
+          if (ctx.measureText(nextChunk).width > maxWidth && chunk) {
+            lines.push(chunk);
+            chunk = word[i];
+          } else {
+            chunk = nextChunk;
+          }
+        }
+        current = chunk;
+      } else {
+        current = word;
+      }
+    }
+  });
+
+  if (current) lines.push(current);
+  return lines.length ? lines : [''];
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r, fillColor, strokeColor = null) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  if (fillColor) {
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+  }
+  if (strokeColor) {
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function drawRestockCanvasHeader(ctx, width, docNumber, printedDateText, logoImg = null) {
+  const headerH = 140;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, headerH);
+
+  if (logoImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(48, 30, 70, 70, 14);
+    ctx.clip();
+    const ratio = Math.min(70 / logoImg.width, 70 / logoImg.height);
+    const drawW = logoImg.width * ratio;
+    const drawH = logoImg.height * ratio;
+    const offsetX = 48 + (70 - drawW) / 2;
+    const offsetY = 30 + (70 - drawH) / 2;
+    ctx.drawImage(logoImg, offsetX, offsetY, drawW, drawH);
+    ctx.restore();
+  } else {
+    drawRoundedRect(ctx, 48, 34, 62, 62, 15, '#8C0000');
+    ctx.fillStyle = '#FFE100';
+    ctx.font = '900 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('M', 79, 66);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#8C0000';
+  ctx.font = '900 30px sans-serif';
+  ctx.fillText('Mandalika Motor', 132, 62);
+
+  ctx.fillStyle = '#260000';
+  ctx.font = '700 17px sans-serif';
+  ctx.fillText('Daftar Pengadaan & Restok Suku Cadang', 132, 92);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8C0000';
+  ctx.font = '800 12px sans-serif';
+  ctx.fillText('NO. DOKUMEN', width - 48, 44);
+
+  ctx.fillStyle = '#260000';
+  ctx.font = '800 18px sans-serif';
+  ctx.fillText(docNumber, width - 48, 70);
+
+  ctx.fillStyle = '#6B7280';
+  ctx.font = '500 14px sans-serif';
+  ctx.fillText(`Dicetak ${printedDateText}`, width - 48, 94);
+
+  ctx.fillStyle = '#8C0000';
+  ctx.fillRect(48, headerH - 4, width - 96, 3.5);
+
+  return headerH + 22;
+}
+
+function drawRestockCanvasFooter(
+  ctx,
+  width,
+  height,
+  printedBy,
+  paperSize,
+  orientation,
+  pageNumber,
+  totalPages
+) {
+  const footerY = height - 36;
+  ctx.strokeStyle = '#E5E7EB';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(48, footerY - 14);
+  ctx.lineTo(width - 48, footerY - 14);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6B7280';
+  ctx.font = '600 12px sans-serif';
+  ctx.fillText(
+    `Dicetak oleh ${printedBy} - Mandalika Motor (${paperSize} - ${orientation})`,
+    48,
+    footerY
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillText(`Halaman ${pageNumber} / ${totalPages}`, width - 48, footerY);
+}
+
+function buildRestockCanvases({
+  docNumber,
+  printedDateText,
+  printedBy,
+  paperSize,
+  orientation,
+  restockRows,
+  includeKpi,
+  includeSafeItems,
+  safeItems,
+  logoImg,
+}) {
+  const RENDER_SCALE = 2;
+  const isLandscape = orientation === 'Landscape';
+  const width = isLandscape ? 1400 : 1000;
+  const height = isLandscape ? 1000 : 1414;
+  const leftEdge = 48;
+  const rightEdge = width - 48;
+  const contentWidth = rightEdge - leftEdge;
+  const bottomLimit = height - 74;
+
+  const totalItems = restockRows.length;
+  const criticalCount = restockRows.filter((r) => r.statusLabel === 'Kritis').length;
+  const totalOrderPcs = restockRows.reduce((s, r) => s + r.orderQty, 0);
+  const totalEstimatedCost = restockRows.reduce((s, r) => s + r.subtotal, 0);
+
+  const pages = [];
+  let ctx = null;
+  let y = 0;
+
+  const startNewPage = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width * RENDER_SCALE;
+    canvas.height = height * RENDER_SCALE;
+    const c2d = canvas.getContext('2d');
+    c2d.scale(RENDER_SCALE, RENDER_SCALE);
+    c2d.fillStyle = '#FFFFFF';
+    c2d.fillRect(0, 0, width, height);
+    y = drawRestockCanvasHeader(c2d, width, docNumber, printedDateText, logoImg);
+    pages.push(canvas);
+    ctx = c2d;
+  };
+
+  const ensureSpace = (neededHeight) => {
+    if (!ctx || y + neededHeight > bottomLimit) {
+      startNewPage();
+    }
+  };
+
+  startNewPage();
+
+  if (includeKpi) {
+    ensureSpace(124);
+    const kpis = [
+      { label: 'Item Perlu Restok', value: `${totalItems} Item`, accent: true },
+      { label: 'Status Kritis', value: `${criticalCount} Item`, accent: false },
+      { label: 'Total Kebutuhan', value: `${totalOrderPcs} pcs`, accent: false },
+      { label: 'Estimasi Biaya Pengadaan', value: formatRupiah(totalEstimatedCost), accent: true },
+    ];
+
+    const gap = 16;
+    const cardW = (contentWidth - gap * 3) / 4;
+    const cardH = 100;
+
+    kpis.forEach((k, idx) => {
+      const x = leftEdge + idx * (cardW + gap);
+      drawRoundedRect(ctx, x, y, cardW, cardH, 14, '#FAF6F5', '#EFE4E4');
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '600 13px sans-serif';
+      ctx.fillText(k.label, x + 16, y + 30);
+
+      ctx.fillStyle = k.accent ? '#8C0000' : '#260000';
+      ctx.font = idx === 3 ? '900 19px sans-serif' : '900 22px sans-serif';
+      ctx.fillText(k.value, x + 16, y + 70, cardW - 32);
+    });
+
+    y += cardH + 26;
+  }
+
+  const colNoX = leftEdge + 12;
+  const colKodeX = leftEdge + 50;
+  const colNamaX = leftEdge + 145;
+  const colNamaW = isLandscape ? 380 : 190;
+  const colKatX = colNamaX + colNamaW + 14;
+  const colKatW = isLandscape ? 160 : 95;
+  const colSisaRightX = colKatX + colKatW + 75;
+  const colOrderRightX = colSisaRightX + 75;
+  const colHargaRightX = colOrderRightX + 120;
+  const colSubRightX = rightEdge - 12;
+
+  const drawRestockTableHeader = (sectionTitle = null) => {
+    if (sectionTitle) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#260000';
+      ctx.font = '800 17px sans-serif';
+      ctx.fillText(sectionTitle, leftEdge, y + 14);
+      y += 28;
+    }
+    drawRoundedRect(ctx, leftEdge, y, contentWidth, 36, 8, '#FAF6F5', '#EFE4E4');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8C0000';
+    ctx.font = '800 11px sans-serif';
+    ctx.fillText('NO', colNoX, y + 22);
+    ctx.fillText('KODE', colKodeX, y + 22);
+    ctx.fillText('NAMA SUKU CADANG', colNamaX, y + 22);
+    ctx.fillText('KATEGORI', colKatX, y + 22);
+    ctx.textAlign = 'right';
+    ctx.fillText('SISA / MIN', colSisaRightX, y + 22);
+    ctx.fillText('ORDER', colOrderRightX, y + 22);
+    ctx.fillText('HARGA SATUAN', colHargaRightX, y + 22);
+    ctx.fillText('SUBTOTAL', colSubRightX, y + 22);
+    y += 44;
+  };
+
+  ensureSpace(95);
+  drawRestockTableHeader('Daftar Suku Cadang yang Perlu Direstok (Prioritas Kritis & Menipis)');
+
+  if (restockRows.length === 0) {
+    drawRoundedRect(ctx, leftEdge, y, contentWidth, 56, 12, '#FBF8F8', '#E5E7EB');
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '700 13px sans-serif';
+    ctx.fillText(
+      'Semua stok suku cadang berada di atas batas minimum. Tidak ada item yang perlu direstok.',
+      leftEdge + contentWidth / 2,
+      y + 33
+    );
+    y += 74;
+  } else {
+    restockRows.forEach((row, idx) => {
+      ctx.font = '700 12px sans-serif';
+      const nameLines = wrapCanvasText(ctx, `${row.nama} (${row.statusLabel})`, colNamaW);
+      ctx.font = '600 12px sans-serif';
+      const katLines = wrapCanvasText(ctx, row.kategori || '-', colKatW);
+
+      const maxLines = Math.max(nameLines.length, katLines.length, 1);
+      const lineStep = 17;
+      const textBlockH = maxLines * lineStep;
+      const totalRowH = textBlockH + 14;
+
+      if (y + totalRowH > bottomLimit) {
+        startNewPage();
+        drawRestockTableHeader('Daftar Suku Cadang yang Perlu Direstok (Lanjutan)');
+      }
+
+      if (row.statusLabel === 'Kritis') {
+        drawRoundedRect(ctx, leftEdge - 4, y - 6, contentWidth + 8, textBlockH + 8, 8, '#FEF2F2');
+      }
+
+      const baseTextY = y + 12;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '700 12px sans-serif';
+      ctx.fillText(`${idx + 1}`, colNoX, baseTextY);
+
+      ctx.fillStyle = '#8C0000';
+      ctx.font = '800 12px sans-serif';
+      ctx.fillText(row.kode || '-', colKodeX, baseTextY);
+
+      ctx.fillStyle = '#260000';
+      ctx.font = '700 12px sans-serif';
+      nameLines.forEach((line, lIdx) => {
+        ctx.fillText(line, colNamaX, baseTextY + lIdx * lineStep);
+      });
+
+      ctx.fillStyle = '#4B5563';
+      ctx.font = '600 12px sans-serif';
+      katLines.forEach((line, lIdx) => {
+        ctx.fillText(line, colKatX, baseTextY + lIdx * lineStep);
+      });
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = row.statusLabel === 'Kritis' ? '#B91C1C' : '#B45309';
+      ctx.font = '800 12px sans-serif';
+      ctx.fillText(`${row.stok} / ${row.minStok}`, colSisaRightX, baseTextY);
+
+      ctx.fillStyle = '#8C0000';
+      ctx.font = '900 12px sans-serif';
+      ctx.fillText(`+${row.orderQty} pcs`, colOrderRightX, baseTextY);
+
+      ctx.fillStyle = '#374151';
+      ctx.font = '600 12px sans-serif';
+      ctx.fillText(formatRupiah(row.harga), colHargaRightX, baseTextY);
+
+      ctx.fillStyle = '#260000';
+      ctx.font = '800 13px sans-serif';
+      ctx.fillText(formatRupiah(row.subtotal), colSubRightX, baseTextY);
+
+      y += textBlockH + 4;
+      ctx.strokeStyle = '#F3F4F6';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(leftEdge, y);
+      ctx.lineTo(rightEdge, y);
+      ctx.stroke();
+      y += 10;
+    });
+
+    ensureSpace(54);
+    y += 4;
+    drawRoundedRect(ctx, leftEdge, y, contentWidth, 42, 10, '#FAF6F5', '#EFE4E4');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#260000';
+    ctx.font = '800 13px sans-serif';
+    ctx.fillText(`TOTAL PENGADAAN (${totalItems} ITEM)`, colNoX, y + 26);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#8C0000';
+    ctx.font = '900 13px sans-serif';
+    ctx.fillText(`+${totalOrderPcs} pcs`, colOrderRightX, y + 26);
+    ctx.fillText(formatRupiah(totalEstimatedCost), colSubRightX, y + 26);
+    y += 62;
+  }
+
+  if (includeSafeItems && safeItems.length > 0) {
+    ensureSpace(95);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#260000';
+    ctx.font = '800 16px sans-serif';
+    ctx.fillText(`Lampiran Stok Gudang Kondisi Aman (${safeItems.length} Item)`, leftEdge, y + 14);
+    y += 28;
+
+    drawRoundedRect(ctx, leftEdge, y, contentWidth, 34, 8, '#F9FAFB', '#E5E7EB');
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '800 11px sans-serif';
+    ctx.fillText('KODE', colNoX, y + 21);
+    ctx.fillText('NAMA SUKU CADANG', colNamaX, y + 21);
+    ctx.fillText('KATEGORI', colKatX, y + 21);
+    ctx.textAlign = 'right';
+    ctx.fillText('STOK / MIN', colOrderRightX, y + 21);
+    ctx.fillText('HARGA SATUAN', colSubRightX, y + 21);
+    y += 42;
+
+    safeItems.forEach((item) => {
+      if (y + 28 > bottomLimit) {
+        startNewPage();
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '700 12px sans-serif';
+      ctx.fillText(item.kode || '-', colNoX, y + 12);
+
+      ctx.fillStyle = '#260000';
+      ctx.font = '600 12px sans-serif';
+      ctx.fillText(item.nama, colNamaX, y + 12, colNamaW);
+
+      ctx.fillStyle = '#6B7280';
+      ctx.fillText(item.kategori || '-', colKatX, y + 12, colKatW);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#15803D';
+      ctx.font = '700 12px sans-serif';
+      ctx.fillText(`${item.stokTersedia} / ${item.minStok} pcs`, colOrderRightX, y + 12);
+
+      ctx.fillStyle = '#260000';
+      ctx.font = '700 12px sans-serif';
+      ctx.fillText(formatRupiah(item.harga), colSubRightX, y + 12);
+
+      y += 22;
+      ctx.strokeStyle = '#F3F4F6';
+      ctx.beginPath();
+      ctx.moveTo(leftEdge, y);
+      ctx.lineTo(rightEdge, y);
+      ctx.stroke();
+      y += 8;
+    });
+
+    y += 14;
+  }
+
+  const totalPages = pages.length;
+  pages.forEach((canvas, idx) => {
+    const pCtx = canvas.getContext('2d');
+    pCtx.save();
+    pCtx.scale(RENDER_SCALE, RENDER_SCALE);
+    drawRestockCanvasFooter(
+      pCtx,
+      width,
+      height,
+      printedBy,
+      paperSize,
+      orientation,
+      idx + 1,
+      totalPages
+    );
+    pCtx.restore();
+  });
+
+  return pages;
+}
+
+function buildStyledPdfBlobFromCanvases(canvases, paperSize, orientation) {
+  const isLandscape = orientation === 'Landscape';
+  const [ptW, ptH] =
+    paperSize === 'Letter'
+      ? isLandscape
+        ? [792, 612]
+        : [612, 792]
+      : isLandscape
+        ? [842, 595]
+        : [595, 842];
+
+  const encoder = new TextEncoder();
+  const chunks = [];
+  let byteLength = 0;
+
+  const pushStr = (s) => {
+    const bytes = encoder.encode(s);
+    chunks.push(bytes);
+    byteLength += bytes.length;
+  };
+
+  const pushBytes = (bytes) => {
+    chunks.push(bytes);
+    byteLength += bytes.length;
+  };
+
+  const pageCount = canvases.length;
+  const catalogId = 1;
+  const pagesId = 2;
+
+  const pageIds = [];
+  const imgIds = [];
+  const contentIds = [];
+  let nextId = 3;
+
+  for (let i = 0; i < pageCount; i += 1) {
+    pageIds.push(nextId++);
+    imgIds.push(nextId++);
+    contentIds.push(nextId++);
+  }
+
+  const totalObjects = nextId - 1;
+  const offsets = new Array(totalObjects + 1).fill(0);
+
+  const startObj = (id) => {
+    offsets[id] = byteLength;
+    pushStr(`${id} 0 obj\n`);
+  };
+
+  pushStr('%PDF-1.4\n');
+
+  startObj(catalogId);
+  pushStr(`<< /Type /Catalog /Pages ${pagesId} 0 R >>\nendobj\n`);
+
+  startObj(pagesId);
+  pushStr(
+    `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageCount} >>\nendobj\n`
+  );
+
+  for (let i = 0; i < pageCount; i += 1) {
+    const c = canvases[i];
+    const dataUrl = c.toDataURL('image/jpeg', 0.98);
+    const base64 = dataUrl.split(',')[1];
+    const binaryStr = atob(base64);
+    const imgBytes = new Uint8Array(binaryStr.length);
+    for (let j = 0; j < binaryStr.length; j += 1) {
+      imgBytes[j] = binaryStr.charCodeAt(j);
+    }
+
+    const contentStream = `q\n${ptW} 0 0 ${ptH} 0 0 cm\n/Im${i + 1} Do\nQ\n`;
+    const contentBytes = encoder.encode(contentStream);
+
+    startObj(pageIds[i]);
+    pushStr(
+      `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${ptW} ${ptH}] /Resources << /XObject << /Im${i + 1} ${imgIds[i]} 0 R >> >> /Contents ${contentIds[i]} 0 R >>\nendobj\n`
+    );
+
+    startObj(imgIds[i]);
+    pushStr(
+      `<< /Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
+    );
+    pushBytes(imgBytes);
+    pushStr('\nendstream\nendobj\n');
+
+    startObj(contentIds[i]);
+    pushStr(`<< /Length ${contentBytes.length} >>\nstream\n`);
+    pushBytes(contentBytes);
+    pushStr('endstream\nendobj\n');
+  }
+
+  const xrefStart = byteLength;
+  pushStr(`xref\n0 ${totalObjects + 1}\n`);
+  pushStr('0000000000 65535 f \n');
+  for (let id = 1; id <= totalObjects; id += 1) {
+    pushStr(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
+  }
+
+  pushStr(
+    `trailer\n<< /Size ${totalObjects + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+  );
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+
+
 export default function StokSparepart() {
   const user = JSON.parse(localStorage.getItem('user'));
   const isOwner = user?.role === 'owner';
+
+  const displayName = user?.username || user?.name || 'Pengguna';
+
+  const todayReadable = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date());
+
+  const docNumber = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `RST-${y}${m}${d}`;
+  }, []);
+
+  const [logoImg, setLogoImg] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+
+    loadLogoImage('/logo-mandalika.png').then((img) => {
+      if (active) setLogoImg(img);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    loadLogoImage('/logo-mandalika.png').then((img) => {
+      if (active) setLogoImg(img);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +627,15 @@ export default function StokSparepart() {
   // State Modal Edit & Konfirmasi Hapus Suku Cadang
   const [editingItem, setEditingItem] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const [isRestockPdfOpen, setIsRestockPdfOpen] = useState(false);
+  const [paperSize, setPaperSize] = useState('A4');
+  const [orientation, setOrientation] = useState('Portrait');
+  const [includeRestockKpi, setIncludeRestockKpi] = useState(true);
+  const [includeSafeItems, setIncludeSafeItems] = useState(false);
+  const [viewerZoom, setViewerZoom] = useState(100);
+  const [viewerPage, setViewerPage] = useState(1);
+
 
   const loadData = async () => {
     setLoading(true);
@@ -185,10 +779,133 @@ export default function StokSparepart() {
   });
 
   const lowStockItems = items.filter((item) => item.stokTersedia < item.minStok);
-  const totalRestockNeeded = lowStockItems.reduce(
-    (sum, item) => sum + Math.max(0, item.minStok - item.stokTersedia),
-    0
+
+
+  const safeItems = items.filter(
+    (item) => Number(item.stokTersedia) >= Number(item.minStok)
   );
+
+  const restockPdfRows = useMemo(() => {
+    return lowStockItems
+      .map((item) => {
+        const st = getStockStatus(item);
+        const currentStock = Number(item.stokTersedia) || 0;
+        const minStock = Number(item.minStok) || 0;
+        const orderQty = Math.max(0, minStock - currentStock);
+        const hargaSatuan = Number(item.hargaBeli) || 0;
+        return {
+          ...item,
+          stok: currentStock,
+          minStok: minStock,
+          harga: hargaSatuan,
+          orderQty,
+          subtotal: orderQty * hargaSatuan,
+          statusLabel: st.label,
+        };
+      })
+      .sort((a, b) => {
+        if (a.statusLabel !== b.statusLabel) {
+          return a.statusLabel === 'Kritis' ? -1 : 1;
+        }
+        return a.stok - b.stok;
+      });
+  }, [lowStockItems]);
+
+  const totalRestockNeeded = restockPdfRows.reduce((sum, r) => sum + r.orderQty, 0);
+  const totalRestockCost = restockPdfRows.reduce((sum, r) => sum + r.subtotal, 0);
+  const criticalRestockCount = restockPdfRows.filter((r) => r.statusLabel === 'Kritis').length;
+
+  const previewCanvases = useMemo(() => {
+    if (!isRestockPdfOpen) return [];
+
+    return buildRestockCanvases({
+      docNumber,
+      printedDateText: todayReadable,
+      printedBy: displayName,
+      paperSize,
+      orientation,
+      restockRows: restockPdfRows,
+      includeKpi: includeRestockKpi,
+      includeSafeItems,
+      safeItems,
+      logoImg,
+    });
+  }, [
+    isRestockPdfOpen,
+    docNumber,
+    todayReadable,
+    displayName,
+    paperSize,
+    orientation,
+    restockPdfRows,
+    includeRestockKpi,
+    includeSafeItems,
+    safeItems,
+    logoImg,
+  ]);
+
+  const totalViewerPages = Math.max(1, previewCanvases.length);
+  const currentViewerPage = Math.min(viewerPage, totalViewerPages);
+
+  const estimatedPdfSize = useMemo(() => {
+    if (!previewCanvases.length) return '-';
+
+    const blob = buildStyledPdfBlobFromCanvases(
+      previewCanvases,
+      paperSize,
+      orientation
+    );
+
+    return `${(blob.size / 1024 / 1024).toFixed(2)} MB`;
+  }, [previewCanvases, paperSize, orientation]);
+
+  const handlePrintRestockPdf = () => {
+    if (!previewCanvases.length) return;
+
+    const blob = buildStyledPdfBlobFromCanvases(
+      previewCanvases,
+      paperSize,
+      orientation
+    );
+
+    const url = URL.createObjectURL(blob);
+    const printWindow = window.open(url, '_blank');
+
+    if (!printWindow) {
+      URL.revokeObjectURL(url);
+      alert('Izinkan popup browser untuk membuka dokumen cetak.');
+      return;
+    }
+
+    setTimeout(() => URL.revokeObjectURL(url), 300000);
+  };
+
+  const handleDownloadRestockPdf = async () => {
+    const loadedLogo = logoImg || (await loadLogoImage('/logo-mandalika.png'));
+    const canvases = buildRestockCanvases({
+      docNumber,
+      printedDateText: todayReadable,
+      printedBy: displayName,
+      paperSize,
+      orientation,
+      restockRows: restockPdfRows,
+      includeKpi: includeRestockKpi,
+      includeSafeItems,
+      safeItems,
+      logoImg: loadedLogo,
+    });
+
+    const blob = buildStyledPdfBlobFromCanvases(canvases, paperSize, orientation);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `daftar-restok-mandalika-motor-${docNumber.toLowerCase()}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  };
+
 
   const filterTabs = ['Semua', ...categories];
 
@@ -376,7 +1093,7 @@ export default function StokSparepart() {
       {/* LAYOUT 2 KOLOM: TABEL DAFTAR SUKU CADANG + PANEL REMINDER RESTOK */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* KOLOM KIRI: Daftar Suku Cadang */}
-        <div className="lg:col-span-8 bg-white rounded-3xl shadow-sm p-5 sm:p-6">
+        <div className="lg:col-span-9 min-w-0 bg-white rounded-3xl shadow-sm p-4 sm:p-5">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-extrabold text-[#260000]">Daftar Suku Cadang</h3>
             <span className="text-xs font-bold text-[#8C0000]">
@@ -385,15 +1102,15 @@ export default function StokSparepart() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <table className="w-full min-w-[650px] text-left border-collapse text-xs">
               <thead>
                 <tr className="text-[11px] font-bold text-gray-400 uppercase border-b border-gray-100">
-                  <th className="py-3 pr-3">Nama</th>
+                  <th className="py-3 px-3">Nama</th>
                   <th className="py-3 px-3">Kategori</th>
                   <th className="py-3 px-3">Harga</th>
                   <th className="py-3 px-3">Stok</th>
                   <th className="py-3 px-3">Status</th>
-                  {isOwner && <th className="py-3 pl-3 text-right">Aksi</th>}
+                  {isOwner && <th className="py-3 px-3 text-center">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -403,7 +1120,7 @@ export default function StokSparepart() {
 
                   return (
                     <tr key={item.id} className={`${st.rowBg} hover:bg-gray-50/80 transition`}>
-                      <td className="py-3.5 pr-3 font-bold text-[#260000]">{item.nama}</td>
+                      <td className="py-3.5 px-3 font-bold text-[#260000] break-words">{item.nama}</td>
                       <td className="py-3.5 px-3 text-xs text-gray-500">{item.kategori}</td>
                       <td className="py-3.5 px-3 font-extrabold text-[#260000]">
                         {formatRupiah(item.harga)}
@@ -429,7 +1146,7 @@ export default function StokSparepart() {
                         </span>
                       </td>
                       {isOwner && (
-                        <td className="py-3.5 pl-3 text-right">
+                        <td className="py-3.5 px-3 text-center whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
@@ -459,7 +1176,7 @@ export default function StokSparepart() {
         </div>
 
         {/* KOLOM KANAN: PANEL REMINDER RESTOK MERAH MARUN */}
-        <div className="lg:col-span-4 bg-[#8C0000] text-white rounded-3xl p-5 sm:p-6 shadow-md space-y-5">
+        <div className="lg:col-span-3 min-w-0 bg-[#8C0000] text-white rounded-3xl p-5 sm:p-6 shadow-md space-y-5">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-[#FFE100] text-[#8C0000] flex items-center justify-center shrink-0">
               <AlertTriangle size={20} strokeWidth={2.5} />
@@ -525,7 +1242,12 @@ export default function StokSparepart() {
 
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                setViewerPage(1);
+                setViewerZoom(100);
+                setIsRestockPdfOpen(true);
+              }}
+              disabled={loading || Boolean(error)}
               className="w-full py-3 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer outline-none"
             >
               <FileText size={16} />
@@ -536,6 +1258,259 @@ export default function StokSparepart() {
       </div>
 
       {/* MODAL EDIT SUKU CADANG (KHUSUS OWNER) */}
+      {isRestockPdfOpen && (
+        <div className="print-reset-wrapper fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-[#FAF6F5] w-full max-w-6xl rounded-3xl shadow-2xl overflow-hidden my-auto">
+            <div className="bg-white px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-red-50 text-[#8C0000] flex items-center justify-center shrink-0">
+                  <Eye size={20} strokeWidth={2.3} />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#260000] leading-tight">
+                    Preview Daftar Restok Suku Cadang
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Tinjau dokumen pengadaan stok sebelum diunduh atau dicetak
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsRestockPdfOpen(false)}
+                aria-label="Tutup preview"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition cursor-pointer outline-none"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-4 space-y-4">
+                <div className="bg-white rounded-2xl p-4 shadow-2xs border border-gray-100 space-y-2.5 text-xs">
+                  <div className="flex items-center gap-2 pb-1">
+                    <FileText size={15} className="text-[#8C0000]" />
+                    <h4 className="font-extrabold text-[#260000] text-sm">Informasi Dokumen</h4>
+                  </div>
+
+                  <div className="flex items-center justify-between py-1 border-b border-gray-50">
+                    <span className="text-gray-400">No. Dokumen</span>
+                    <span className="font-bold text-[#260000]">: {docNumber}</span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-gray-50">
+                    <span className="text-gray-400">Tanggal Cetak</span>
+                    <span className="font-bold text-[#260000]">: {todayReadable}</span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-gray-50">
+                    <span className="text-gray-400">Ukuran</span>
+                    <span className="font-bold text-[#260000]">
+                      : {paperSize} ({orientation})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1">
+                    <span className="text-gray-400">Perkiraan Ukuran</span>
+                    <span className="font-bold text-[#260000]">: {estimatedPdfSize}</span>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 shadow-2xs border border-gray-100 space-y-3 text-xs">
+                  <h4 className="font-extrabold text-[#260000] text-sm">Ukuran &amp; Orientasi</h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    {['A4', 'Letter'].map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setPaperSize(size)}
+                        className={`py-1.5 rounded-full font-bold transition cursor-pointer ${
+                          paperSize === size
+                            ? 'bg-[#260000] text-white'
+                            : 'bg-[#F5F1F1] text-gray-600'
+                        }`}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                    {['Portrait', 'Landscape'].map((ori) => (
+                      <button
+                        key={ori}
+                        type="button"
+                        onClick={() => setOrientation(ori)}
+                        className={`py-1.5 rounded-full font-bold transition cursor-pointer ${
+                          orientation === ori
+                            ? 'bg-[#260000] text-white'
+                            : 'bg-[#F5F1F1] text-gray-600'
+                        }`}
+                      >
+                        {ori}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 shadow-2xs border border-gray-100 space-y-2.5 text-xs">
+                  <h4 className="font-extrabold text-[#260000] text-sm">Opsi Tampilan</h4>
+
+                  {[
+                    {
+                      label: 'Ringkasan & Estimasi Biaya',
+                      state: includeRestockKpi,
+                      setter: setIncludeRestockKpi,
+                    },
+                    {
+                      label: 'Lampiran stok gudang aman',
+                      state: includeSafeItems,
+                      setter: (nextVal) => {
+                        setIncludeSafeItems(nextVal);
+                        if (!nextVal) setViewerPage(1);
+                      },
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      onClick={() => item.setter(!item.state)}
+                      className="flex items-center justify-between gap-3 py-1 cursor-pointer"
+                    >
+                      <span className="font-semibold text-[#260000]">{item.label}</span>
+                      <div
+                        className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
+                          item.state ? 'bg-green-500' : 'bg-gray-200'
+                        }`}
+                      >
+                        <div
+                          className={`w-4 h-4 rounded-full bg-white shadow-2xs transition-transform ${
+                            item.state ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handlePrintRestockPdf}
+                    className="w-full py-3 rounded-xl bg-[#8C0000] hover:bg-[#6f0000] text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-xs transition cursor-pointer outline-none"
+                  >
+                    <Printer size={16} />
+                    <span>Cetak</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadRestockPdf}
+                    className="w-full py-3 rounded-xl bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-xs transition cursor-pointer outline-none"
+                  >
+                    <Download size={16} />
+                    <span>Unduh PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsRestockPdfOpen(false)}
+                    className="w-full py-2.5 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-[#260000] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition cursor-pointer outline-none"
+                  >
+                    <ArrowLeft size={15} />
+                    <span>Kembali</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="lg:col-span-8 bg-[#C9C9C9] rounded-2xl overflow-hidden border border-gray-300/80 shadow-inner">
+                <div className="bg-[#525659] text-white px-4 py-2 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={currentViewerPage <= 1}
+                      onClick={() => setViewerPage((p) => Math.max(1, p - 1))}
+                      className="p-1 rounded hover:bg-white/15 disabled:opacity-35 cursor-pointer outline-none"
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <span className="px-2 py-0.5 rounded bg-black/30 font-mono font-bold">
+                      {currentViewerPage}
+                    </span>
+                    <span className="text-gray-300">/ {totalViewerPages}</span>
+                    <button
+                      type="button"
+                      disabled={currentViewerPage >= totalViewerPages}
+                      onClick={() => setViewerPage((p) => Math.min(totalViewerPages, p + 1))}
+                      className="p-1 rounded hover:bg-white/15 disabled:opacity-35 cursor-pointer outline-none"
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setViewerZoom((z) => Math.max(75, z - 10))}
+                      className="p-1 rounded hover:bg-white/15 cursor-pointer outline-none"
+                      title="Perkecil"
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <span className="px-2.5 py-0.5 rounded bg-black/30 font-bold">
+                      {viewerZoom}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setViewerZoom((z) => Math.min(130, z + 10))}
+                      className="p-1 rounded hover:bg-white/15 cursor-pointer outline-none"
+                      title="Perbesar"
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadRestockPdf}
+                      title="Unduh PDF"
+                      className="p-1.5 rounded hover:bg-white/15 cursor-pointer outline-none"
+                    >
+                      <Download size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePrintRestockPdf}
+                      title="Cetak Langsung"
+                      className="p-1.5 rounded hover:bg-white/15 cursor-pointer outline-none"
+                    >
+                      <Printer size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-4 sm:p-6 overflow-auto max-h-[680px] flex justify-center">
+                  <div
+                    id="mandalika-print-sheet"
+                    style={{
+                      transform: `scale(${viewerZoom / 100})`,
+                      transformOrigin: 'top center',
+                    }}
+                    className={`w-full ${
+                      orientation === 'Landscape' ? 'max-w-[780px]' : 'max-w-[680px]'
+                    } bg-white shadow-xl overflow-hidden transition-transform duration-150`}
+                  >
+                    {previewCanvases[currentViewerPage - 1] && (
+                      <img
+                        src={previewCanvases[currentViewerPage - 1].toDataURL('image/png')}
+                        alt={`Halaman ${currentViewerPage} dari ${totalViewerPages}`}
+                        className="block w-full h-auto"
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+
       {isOwner && editingItem && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
           <form

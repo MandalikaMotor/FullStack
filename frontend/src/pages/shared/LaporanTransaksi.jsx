@@ -1,4 +1,4 @@
-﻿import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Download,
   Printer,
@@ -132,17 +132,40 @@ function drawRoundedRect(ctx, x, y, w, h, r, fillColor, strokeColor = null) {
   }
 }
 
-function drawCanvasHeader(ctx, width, periodText, printedDateText) {
+function loadLogoImage(src = '/logo-mandalika.png') {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function drawCanvasHeader(ctx, width, periodText, printedDateText, logoImg = null) {
   const headerH = 140;
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, headerH);
 
-  drawRoundedRect(ctx, 48, 34, 62, 62, 15, '#8C0000');
-  ctx.fillStyle = '#FFE100';
-  ctx.font = '900 36px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('M', 79, 66);
+  if (logoImg) {
+    const ratio = Math.min(70 / logoImg.width, 70 / logoImg.height);
+    const drawW = logoImg.width * ratio;
+    const drawH = logoImg.height * ratio;
+
+    ctx.drawImage(
+      logoImg,
+      48 + (70 - drawW) / 2,
+      30 + (70 - drawH) / 2,
+      drawW,
+      drawH
+    );
+  } else {
+    drawRoundedRect(ctx, 48, 34, 62, 62, 15, '#8C0000');
+    ctx.fillStyle = '#FFE100';
+    ctx.font = '900 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('M', 79, 66);
+  }
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -212,7 +235,7 @@ function buildFullCashierReportCanvases({
   paperSize,
   orientation,
   data,
-  payments,
+  payments, logoImg = null,
 }) {
   const RENDER_SCALE = 2;
   const isLandscape = orientation === 'Landscape';
@@ -223,7 +246,7 @@ function buildFullCashierReportCanvases({
   const contentWidth = rightEdge - leftEdge;
   const bottomLimit = height - 74;
 
-  
+
   // Pengaturan lebar kolom tabel PDF
   // Menyesuaikan ukuran Portrait dan Landscape
   const colNotaX = leftEdge + 12;
@@ -236,10 +259,10 @@ const colNominalW = isLandscape ? 150 : 105;
 const colMethodW = isLandscape ? 175 : 115;
 const colMethodX = colNominalRightX - colNominalW - colMethodW - 12;
 const colSvcW = Math.max(80, colMethodX - colSvcX - 12);
-  
+
 
   // Membatasi panjang nomor nota agar tidak bertabrakan dengan kolom waktu
-  
+
 const getNotaLines = (nota) => {
   const original = String(nota || '-');
   const maxWidth = colWaktuX - colNotaX - 12;
@@ -312,7 +335,7 @@ const lowestTrx = paidTransactions[paidTransactions.length - 1]?.total ?? 0;
     c2d.scale(RENDER_SCALE, RENDER_SCALE);
     c2d.fillStyle = '#FFFFFF';
     c2d.fillRect(0, 0, width, height);
-    y = drawCanvasHeader(c2d, width, periodText, printedDateText);
+    y = drawCanvasHeader(c2d, width, periodText, printedDateText, logoImg);
     pages.push(canvas);
     ctx = c2d;
   };
@@ -379,11 +402,24 @@ const lowestTrx = paidTransactions[paidTransactions.length - 1]?.total ?? 0;
   drawRoundedRect(ctx, plotX - 8, plotY - 8, plotW + 16, plotH + 40, 12, '#FBF8F8');
 
   const barGap = 14;
-  const barW = Math.max(18, (plotW - barGap * (data.chart.length + 1)) / data.chart.length);
+  const barW = Math.max(18, (plotW - barGap * (data.chart.length + 1)) / Math.max(1, data.chart.length));
 
-  data.chart.forEach((item, idx) => {
+  if (!data.chart.some((item) => Number(item.nilai) > 0)) {
+    ctx.fillStyle = '#9CA3AF';
+    ctx.font = '600 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      'Belum ada data grafik pendapatan.',
+      plotX + plotW / 2,
+      plotY + plotH / 2
+    );
+  }
+
+  data.chart.filter(() =>
+    data.chart.some((item) => Number(item.nilai) > 0)
+  ).forEach((item, idx) => {
     const bx = plotX + barGap + idx * (barW + barGap);
-    const bh = Math.max(14, Math.round((item.nilai / maxVal) * (plotH - 26)));
+    const bh = Math.max(0, Math.round((item.nilai / maxVal) * (plotH - 26)));
     const by = plotY + plotH - bh;
     const isLast = idx === data.chart.length - 1;
 
@@ -557,6 +593,18 @@ if (fillW > 0) {
   y += 28;
 
   drawTableHeader();
+
+  if (sortedTransactions.length === 0) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '600 12px sans-serif';
+    ctx.fillText(
+      'Belum ada transaksi tercatat pada periode ini.',
+      colNotaX,
+      y + 14
+    );
+    y += 34;
+  }
 
   sortedTransactions.forEach((trx, idx) => {
     ctx.font = '700 12px sans-serif';
@@ -765,12 +813,11 @@ function ReportHeaderBanner({ activePeriodText, todayReadable }) {
     <div className="bg-white px-6 pt-5 pb-4 border-b-[3px] border-[#8C0000]">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div
-            style={{ backgroundColor: '#8C0000', color: '#FFE100' }}
-            className="w-11 h-11 rounded-xl bg-[#8C0000] text-[#FFE100] font-black text-xl flex items-center justify-center shrink-0"
-          >
-            M
-          </div>
+          <img
+  src="/logo-mandalika.png"
+  alt="Logo Mandalika Motor"
+  className="w-12 h-12 rounded-xl object-contain shrink-0"
+/>
           <div>
             <h4 className="text-lg font-black text-[#8C0000] leading-tight">Mandalika Motor</h4>
             <p className="text-xs font-bold text-[#260000] mt-0.5">Laporan Transaksi</p>
@@ -842,8 +889,15 @@ function ReportSummarySection({
                 style={{ height: '124px' }}
                 className="flex items-end gap-1.5 pt-4 px-2.5 pb-1 bg-[#FBF8F8] rounded-xl"
               >
-                {previewData.chart.map((bar, i) => {
-                  const barPx = Math.max(14, Math.round((bar.nilai / maxChartVal) * 76));
+                {!previewData.chart.some((bar) => Number(bar.nilai) > 0) && (
+  <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-400 font-semibold">
+    Belum ada data grafik pendapatan.
+  </div>
+)}
+{previewData.chart.filter(() =>
+  previewData.chart.some((bar) => Number(bar.nilai) > 0)
+).map((bar, i) => {
+                  const barPx = Math.max(0, Math.round((bar.nilai / maxChartVal) * 76));
                   const isHighlight = i === previewData.chart.length - 1;
                   return (
                     <div
@@ -1294,7 +1348,7 @@ export default function LaporanTransaksi() {
     window.print();
   };
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     if (reportLoading || reportError || previewLoading || previewError) {
       alert('Laporan belum siap. Pastikan data berhasil dimuat terlebih dahulu.');
       return;
@@ -1303,6 +1357,7 @@ export default function LaporanTransaksi() {
     try {
       const targetPeriodText = activePeriodText;
 
+      const logoImg = await loadLogoImage();
       const pageCanvases = buildFullCashierReportCanvases({
         periodText: targetPeriodText,
         printedDateText: todayReadable,
@@ -1310,7 +1365,7 @@ export default function LaporanTransaksi() {
         paperSize,
         orientation,
         data: previewData,
-        payments: previewPayments,
+        payments: previewPayments, logoImg,
       });
 
       const blob = buildStyledPdfBlobFromCanvases(
@@ -1515,7 +1570,12 @@ export default function LaporanTransaksi() {
             </h3>
             <p className="text-xs text-gray-400 mb-4">Dalam rupiah</p>
             <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+              {!currentData.chart.some((item) => Number(item.nilai) > 0) ? (
+  <div className="h-full rounded-xl bg-[#FBF8F8] border border-dashed border-gray-200 flex items-center justify-center text-xs font-semibold text-gray-400">
+    Belum ada data grafik pendapatan pada periode ini.
+  </div>
+) : (
+  <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={currentData.chart}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
                   <XAxis dataKey="label" tick={{ fontSize: 12 }} />
@@ -1539,6 +1599,7 @@ export default function LaporanTransaksi() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              )}
             </div>
           </div>
 
@@ -1574,7 +1635,10 @@ export default function LaporanTransaksi() {
                       <span className="text-[#8C0000]">{formatRupiah(m.nominal)}</span>
                     </div>
                     <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-                      <div className={`h-full ${m.color} ${m.barWidth}`} />
+                      <div
+  className={`h-full ${m.color}`}
+  style={{ width: `${Math.min(100, Math.max(0, Number(m.persen) || 0))}%` }}
+/>
                     </div>
                   </div>
                 ))}
@@ -1672,7 +1736,14 @@ export default function LaporanTransaksi() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredTrxList.map((trx) => (
+                  {filteredTrxList.length === 0 && (
+  <tr>
+    <td colSpan={7} className="py-10 text-center text-xs text-gray-400 font-semibold">
+      Tidak ada transaksi yang ditemukan.
+    </td>
+  </tr>
+)}
+{filteredTrxList.map((trx) => (
                     <tr key={trx.nota} className="hover:bg-gray-50/80 transition">
                       <td className="py-3 pr-3 font-extrabold text-[#8C0000] whitespace-nowrap">
                         {trx.nota}
@@ -1790,7 +1861,12 @@ export default function LaporanTransaksi() {
           </div>
 
           <div className="space-y-3">
-            {sortedHighestTrx.map((item, idx) => (
+            {sortedHighestTrx.length === 0 && (
+  <div className="py-10 text-center text-xs text-gray-400 font-semibold">
+    Belum ada data transaksi pada periode ini.
+  </div>
+)}
+{sortedHighestTrx.map((item, idx) => (
               <div
                 key={item.nota}
                 className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${

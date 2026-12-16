@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   AlertTriangle,
   Clock,
-  Star,
+
   CheckCircle2,
   FileText,
   BarChart3,
@@ -14,7 +14,9 @@ import {
   Search,
   Calendar,
   Sparkles,
-  RotateCcw,
+  Package,
+  Tag,
+  TrendingDown,
   Check,
   X,
 } from 'lucide-react';
@@ -56,6 +58,25 @@ function mapAnomaly(row) {
     ? row.trigger_factors
     : [];
 
+  const factorText = factors.join(' ').toLowerCase();
+
+  let kategori = 'Belum Terklasifikasi';
+  let kategoriSingkat = 'Belum Terklasifikasi';
+
+  if (row.flag_rugi) {
+    kategori = 'Penjualan di Bawah Modal';
+    kategoriSingkat = 'Di Bawah Modal';
+  } else if (factorText.includes('uang diterima')) {
+    kategori = 'Ketidaksesuaian Nominal';
+    kategoriSingkat = 'Nominal';
+  } else if (factorText.includes('jumlah tidak biasa')) {
+    kategori = 'Jumlah Barang Tidak Biasa';
+    kategoriSingkat = 'Jumlah Barang';
+  } else if (factorText.includes('harga satuan di nota menyimpang')) {
+    kategori = 'Harga Tidak Wajar';
+    kategoriSingkat = 'Harga';
+  }
+
   const reviewNote =
     row.review_status === 'valid'
       ? 'Ditandai bukan anomali oleh Owner.'
@@ -66,10 +87,8 @@ function mapAnomaly(row) {
   return {
     id: row.id,
     nomorTransaksi: row.invoice_number,
-    kategori: mismatch
-      ? 'Ketidaksesuaian Nominal'
-      : 'Pola Transaksi Tidak Biasa',
-    kategoriSingkat: mismatch ? 'Nominal' : 'Pola',
+    kategori,
+    kategoriSingkat,
     deskripsiSingkat: factors.length
       ? factors.join('. ')
       : `Skor anomali ${row.score} melebihi ambang ${row.threshold}. Faktor spesifik belum tersedia.`,
@@ -103,10 +122,12 @@ const PERIOD_OPTIONS = ['7 hari terakhir', '14 hari terakhir', '30 hari terakhir
 const CATEGORY_FILTER_OPTIONS = [
   'Semua Kategori',
   'Ketidaksesuaian Nominal',
-  'Notifikasi Pembayaran Berulang',
-  'Pola Transaksi Tidak Biasa',
+  'Jumlah Barang Tidak Biasa',
+  'Harga Tidak Wajar',
+  'Penjualan di Bawah Modal',
+  'Belum Terklasifikasi',
 ];
-const PRIORITY_FILTER_OPTIONS = ['Semua Prioritas', 'Tinggi', 'Sedang', 'Rendah'];
+
 const STATUS_FILTER_OPTIONS = ['Semua Status', 'Belum Ditinjau', 'Selesai'];
 
 const GROUP_SECTIONS = [
@@ -115,18 +136,35 @@ const GROUP_SECTIONS = [
     title: 'Ketidaksesuaian Nominal',
     icon: AlertTriangle,
     iconColor: 'text-red-600',
+    pillStyle: 'bg-red-100 text-red-700',
   },
   {
-    key: 'Notifikasi Pembayaran Berulang',
-    title: 'Notifikasi Pembayaran Berulang',
-    icon: RotateCcw,
+    key: 'Jumlah Barang Tidak Biasa',
+    title: 'Jumlah Barang Tidak Biasa',
+    icon: Package,
     iconColor: 'text-amber-600',
+    pillStyle: 'bg-amber-100 text-amber-800',
   },
   {
-    key: 'Pola Transaksi Tidak Biasa',
-    title: 'Pola Transaksi Tidak Biasa',
+    key: 'Harga Tidak Wajar',
+    title: 'Harga Tidak Wajar',
+    icon: Tag,
+    iconColor: 'text-[#8C0000]',
+    pillStyle: 'bg-[#FFE100]/45 text-[#260000]',
+  },
+  {
+    key: 'Penjualan di Bawah Modal',
+    title: 'Penjualan di Bawah Modal',
+    icon: TrendingDown,
+    iconColor: 'text-slate-700',
+    pillStyle: 'bg-slate-100 text-slate-700',
+  },
+  {
+    key: 'Belum Terklasifikasi',
+    title: 'Belum Terklasifikasi',
     icon: BarChart3,
     iconColor: 'text-slate-700',
+    pillStyle: 'bg-slate-100 text-slate-700',
   },
 ];
 
@@ -149,6 +187,7 @@ export default function DeteksiAnomali() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isReviewing, setIsReviewing] = useState(false);
+  const [decisionPopup, setDecisionPopup] = useState(null);
 
   // View mode: 'overview' | 'list' | 'detail'
   const [viewMode, setViewMode] = useState('overview');
@@ -159,7 +198,7 @@ export default function DeteksiAnomali() {
   const [isTrendOpen, setIsTrendOpen] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('Semua Kategori');
-  const [priorityFilter, setPriorityFilter] = useState('Semua Prioritas');
+
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
@@ -214,6 +253,7 @@ export default function DeteksiAnomali() {
 
   const openDetail = (anomalyId) => {
     setSelectedAnomalyId(anomalyId);
+    setDecisionPopup(null);
     setViewMode('detail');
   };
 
@@ -274,6 +314,7 @@ export default function DeteksiAnomali() {
 
     try {
       await reviewAnomaly(anomalyId, decisionType);
+      setDecisionPopup(null);
 
       const note =
         decisionType === 'valid'
@@ -313,7 +354,7 @@ const summaryCounts = useMemo(() => {
       (a) => a.kategori === 'Notifikasi Pembayaran Berulang'
     ).length;
     const unusualPatternCount = anomalies.filter(
-      (a) => a.kategori === 'Pola Transaksi Tidak Biasa'
+      (a) => a.kategori === 'Belum Terklasifikasi'
     ).length;
 
     return {
@@ -327,7 +368,7 @@ const summaryCounts = useMemo(() => {
     };
   }, [anomalies]);
 
-  
+
   const latestAnomalies = anomalies.slice(0, 3);
 
   const filteredList = useMemo(() => {
@@ -337,25 +378,20 @@ const summaryCounts = useMemo(() => {
         item.kasir.toLowerCase().includes(searchQuery.toLowerCase());
       const matchCategory =
         categoryFilter === 'Semua Kategori' || item.kategori === categoryFilter;
-      const matchPriority =
-        priorityFilter === 'Semua Prioritas' || item.prioritas === priorityFilter;
+
       const matchStatus =
         statusFilter === 'Semua Status' || item.status === statusFilter;
-      return matchSearch && matchCategory && matchPriority && matchStatus;
+      return matchSearch && matchCategory && matchStatus;
     });
-  }, [anomalies, searchQuery, categoryFilter, priorityFilter, statusFilter]);
+  }, [anomalies, searchQuery, categoryFilter, statusFilter]);
 
-  const getCategoryPill = (kategoriSingkat) => {
-    if (kategoriSingkat === 'Nominal') return 'bg-red-100 text-red-700';
-    if (kategoriSingkat === 'Pembayaran') return 'bg-amber-100 text-amber-800';
-    return 'bg-slate-100 text-slate-700';
+  const getCategoryPill = (kategori) => {
+    return GROUP_SECTIONS.find(
+      (sec) => sec.key === kategori
+    )?.pillStyle || 'bg-slate-100 text-slate-700';
   };
 
-  const getPriorityBadge = (prioritas) => {
-    if (prioritas === 'Tinggi') return 'bg-red-100 text-red-700';
-    if (prioritas === 'Sedang') return 'bg-amber-100 text-amber-800';
-    return 'bg-slate-100 text-slate-700';
-  };
+
 
   const getStatusBadge = (status) => {
     if (status === 'Selesai') return 'bg-green-100 text-green-700';
@@ -423,13 +459,7 @@ const summaryCounts = useMemo(() => {
                 </div>
               </div>
 
-              <span
-                className={`px-3 py-1 rounded-full text-[11px] font-extrabold shrink-0 ${getPriorityBadge(
-                  selectedAnomaly.prioritas
-                )}`}
-              >
-                Prioritas: {selectedAnomaly.prioritas}
-              </span>
+
             </div>
 
             <div className="divide-y divide-gray-100 px-6 text-xs sm:text-sm">
@@ -550,9 +580,9 @@ const summaryCounts = useMemo(() => {
   <div className="bg-white rounded-3xl shadow-sm px-6 py-4 flex flex-wrap items-center justify-end gap-3">
     <button
       type="button"
-      onClick={() => handleMarkDecision('valid')}
+      onClick={() => setDecisionPopup('valid')}
       disabled={isReviewing}
-      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#260000] font-bold text-xs sm:text-sm transition cursor-pointer outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-extrabold text-xs sm:text-sm transition cursor-pointer outline-none disabled:opacity-50 disabled:cursor-not-allowed"
     >
       <X size={15} />
       <span>Tandai Bukan Anomali</span>
@@ -560,13 +590,52 @@ const summaryCounts = useMemo(() => {
 
     <button
       type="button"
-      onClick={() => handleMarkDecision('confirmed')}
+      onClick={() => setDecisionPopup('confirmed')}
       disabled={isReviewing}
-      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-extrabold text-xs sm:text-sm transition cursor-pointer outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm transition cursor-pointer outline-none disabled:opacity-50 disabled:cursor-not-allowed"
     >
       <Check size={15} />
       <span>Konfirmasi Anomali</span>
     </button>
+  </div>
+)}
+{decisionPopup && (
+  <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+    <div className="bg-white rounded-3xl shadow-xl max-w-md w-full p-6 space-y-5">
+      <h4 className="text-base font-extrabold text-[#260000]">
+        {decisionPopup === 'valid'
+          ? 'Tandai Bukan Anomali?'
+          : 'Konfirmasi Anomali?'}
+      </h4>
+      <p className="text-xs text-gray-500 leading-relaxed">
+        Transaksi {selectedAnomaly.nomorTransaksi} akan ditinjau
+        dan statusnya menjadi Selesai.
+      </p>
+      <div className="flex justify-end gap-3">
+        <button
+          type="button"
+          disabled={isReviewing}
+          onClick={() => setDecisionPopup(null)}
+          className="px-4 py-2 rounded-xl bg-slate-100 font-bold text-xs disabled:opacity-50"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          disabled={isReviewing}
+          onClick={async () => {
+            await handleMarkDecision(decisionPopup);
+          }}
+          className={`px-4 py-2 rounded-xl text-white font-bold text-xs disabled:opacity-50 ${
+            decisionPopup === 'valid'
+              ? 'bg-red-600 hover:bg-red-700'
+              : 'bg-green-600 hover:bg-green-700'
+          }`}
+        >
+          {isReviewing ? 'Menyimpan...' : 'Ya, Konfirmasi'}
+        </button>
+      </div>
+    </div>
   </div>
 )}
       </div>
@@ -631,14 +700,7 @@ const summaryCounts = useMemo(() => {
               />
             </div>
 
-            <div className="w-full sm:w-44">
-              <CustomSelect
-                value={priorityFilter}
-                onChange={setPriorityFilter}
-                options={PRIORITY_FILTER_OPTIONS}
-                menuAlign="right"
-              />
-            </div>
+
 
             <div className="w-full sm:w-40">
               <CustomSelect
@@ -700,7 +762,7 @@ const summaryCounts = useMemo(() => {
                         <div
                           key={item.id}
                           onClick={() => openDetail(item.id)}
-                          className="py-3.5 grid grid-cols-1 sm:grid-cols-12 items-center gap-2 sm:gap-3 hover:bg-[#FBF8F8] px-2 rounded-xl transition cursor-pointer text-xs sm:text-sm"
+                          className="py-3.5 grid grid-cols-1 sm:grid-cols-10 items-center gap-2 sm:gap-3 hover:bg-[#FBF8F8] px-2 rounded-xl transition cursor-pointer text-xs sm:text-sm"
                         >
                           <span className="sm:col-span-3 font-extrabold text-[#260000]">
                             {item.nomorTransaksi}
@@ -711,15 +773,7 @@ const summaryCounts = useMemo(() => {
                           <span className="sm:col-span-2 font-extrabold text-[#260000]">
                             {formatRupiah(item.totalTagihan)}
                           </span>
-                          <div className="sm:col-span-2 flex sm:justify-center">
-                            <span
-                              className={`px-3 py-1 rounded-full text-[11px] font-extrabold ${getPriorityBadge(
-                                item.prioritas
-                              )}`}
-                            >
-                              {item.prioritas}
-                            </span>
-                          </div>
+
                           <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
                             <span
                               className={`px-3 py-1 rounded-full text-[11px] font-bold ${getStatusBadge(
@@ -767,8 +821,8 @@ const summaryCounts = useMemo(() => {
         />
       </div>
 
-      {/* 4 KARTU METRIK ATAS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* 3 KARTU METRIK ATAS */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white rounded-3xl p-5 shadow-sm space-y-2.5">
           <div className="flex items-center gap-2">
             <AlertTriangle size={15} className="text-red-600 shrink-0" />
@@ -791,16 +845,7 @@ const summaryCounts = useMemo(() => {
           <p className="text-xs text-gray-400">Menunggu pemeriksaan</p>
         </div>
 
-        <div className="bg-white rounded-3xl p-5 shadow-sm space-y-2.5">
-          <div className="flex items-center gap-2">
-            <Star size={15} className="text-red-600 fill-red-600 shrink-0" />
-            <span className="text-xs font-extrabold text-[#260000]">Prioritas Tinggi</span>
-          </div>
-          <p className="text-3xl font-black text-[#260000] leading-none">
-            {summaryCounts.highPriorityCount}
-          </p>
-          <p className="text-xs text-red-500 font-medium">Perlu perhatian</p>
-        </div>
+
 
         <div className="bg-white rounded-3xl p-5 shadow-sm space-y-2.5">
           <div className="flex items-center gap-2">
@@ -831,33 +876,7 @@ const summaryCounts = useMemo(() => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-1.5 text-xs lg:min-w-[330px]">
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-[#260000] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-red-600 shrink-0" />
-              <span>Ketidaksesuaian Nominal</span>
-            </span>
-            <span className="font-black text-[#260000]">{summaryCounts.nominalCount}</span>
-          </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-[#260000] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-              <span>Notifikasi Berulang</span>
-            </span>
-            <span className="font-black text-[#260000]">Belum tersedia</span>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-[#260000] font-semibold">
-              <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
-              <span>Pola Transaksi Tidak Biasa</span>
-            </span>
-            <span className="font-black text-[#260000]">
-              {summaryCounts.unusualPatternCount}
-            </span>
-          </div>
-        </div>
       </div>
 
       {/* GRAFIK BATANG TREN ANOMALI */}
@@ -885,7 +904,12 @@ const summaryCounts = useMemo(() => {
 
         {isTrendOpen && (
           <div className="w-full h-52 pt-2">
-            <ResponsiveContainer width="100%" height="100%">
+            {!trendData.some((row) => Number(row.jumlah) > 0) ? (
+  <div className="h-full rounded-2xl bg-[#FBF8F8] border border-dashed border-gray-200 flex items-center justify-center text-xs font-semibold text-gray-400">
+    Belum ada data tren anomali pada periode ini.
+  </div>
+) : (
+  <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={trendData}
                 margin={{ top: 22, right: 12, left: -24, bottom: 0 }}
@@ -916,6 +940,7 @@ const summaryCounts = useMemo(() => {
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
+            )}
           </div>
         )}
       </div>
@@ -951,7 +976,14 @@ const summaryCounts = useMemo(() => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {latestAnomalies.map((row) => (
+              {latestAnomalies.length === 0 && (
+  <tr>
+    <td colSpan={6} className="py-8 text-center text-xs text-gray-400 font-semibold">
+      Belum ada transaksi anomali yang terdeteksi.
+    </td>
+  </tr>
+)}
+{latestAnomalies.map((row) => (
                 <tr
                   key={row.id}
                   onClick={() => openDetail(row.id)}
@@ -960,7 +992,7 @@ const summaryCounts = useMemo(() => {
                   <td className="py-3.5 pr-3">
                     <span
                       className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${getCategoryPill(
-                        row.kategoriSingkat
+                        row.kategori
                       )}`}
                     >
                       {row.kategoriSingkat}

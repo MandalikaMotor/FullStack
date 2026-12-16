@@ -31,10 +31,19 @@ const METHOD_FILTER_OPTIONS = [
 ];
 
 export default function RiwayatTransaksi() {
-  const user = JSON.parse(localStorage.getItem('user')) || {
-    name: 'Bocil Kematian',
-    role: 'kasir',
-  };
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user')) || {
+        name: 'Pengguna',
+        role: 'kasir',
+      };
+    } catch {
+      return {
+        name: 'Pengguna',
+        role: 'kasir',
+      };
+    }
+  })();
   const isOwner = user.role === 'owner';
 
   const todayShort = new Intl.DateTimeFormat('id-ID', {
@@ -106,13 +115,13 @@ export default function RiwayatTransaksi() {
     if (isOwner && dateScope !== 'Semua' && trx.tanggal !== dateScope) return false;
 
     const matchSearch =
-      trx.id.toLowerCase().includes(search.toLowerCase()) ||
-      trx.pelanggan.toLowerCase().includes(search.toLowerCase()) ||
-      trx.kendaraan.toLowerCase().includes(search.toLowerCase());
+      String(trx.id ?? '').toLowerCase().includes(search.toLowerCase()) ||
+      String(trx.pelanggan ?? '').toLowerCase().includes(search.toLowerCase()) ||
+      String(trx.kendaraan ?? '').toLowerCase().includes(search.toLowerCase());
 
     const matchStatus = statusFilter === 'Semua' || trx.status === statusFilter;
     const matchMethod =
-      methodFilter === 'Semua' || trx.metode.toLowerCase().includes(methodFilter.toLowerCase());
+      methodFilter === 'Semua' || String(trx.metode ?? '').toLowerCase().includes(methodFilter.toLowerCase());
 
     return matchSearch && matchStatus && matchMethod;
   });
@@ -123,7 +132,7 @@ export default function RiwayatTransaksi() {
 
   const todayRevenue = todayTransactions
     .filter((trx) => trx.status === 'Lunas')
-    .reduce((sum, trx) => sum + trx.total, 0);
+    .reduce((sum, trx) => sum + (Number(trx.total) || 0), 0);
 
   const pendingCount = transactions.filter(
     (trx) =>
