@@ -13,6 +13,7 @@ import CustomSelect from '../../components/CustomSelect';
 
 const CATEGORY_STORAGE_KEY = 'mandalika_sparepart_categories_v1';
 const DEFAULT_CATEGORIES = ['Mesin', 'Rem', 'Kelistrikan', 'Oli & Cairan', 'Ban & Roda'];
+const MODAL_SHADOW_STYLE = { boxShadow: '0 22px 55px rgba(0, 0, 0, 0.55)' };
 
 export default function StokSparepart() {
   const user = JSON.parse(localStorage.getItem('user'));
@@ -43,11 +44,19 @@ export default function StokSparepart() {
     setItems(data);
 
     // Pastikan kategori dari data barang yang sudah ada tetap terdaftar
-    setCategories((prev) => {
-      const merged = Array.from(new Set([...prev, ...data.map((d) => d.kategori).filter(Boolean)]));
-      localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(merged));
-      return merged;
-    });
+    const savedCats = (() => {
+      try {
+        const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : DEFAULT_CATEGORIES;
+      } catch {
+        return DEFAULT_CATEGORIES;
+      }
+    })();
+    const merged = Array.from(
+      new Set([...savedCats, ...data.map((d) => d.kategori).filter(Boolean)])
+    );
+    localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(merged));
+    setCategories(merged);
   };
 
   useEffect(() => {
@@ -71,6 +80,85 @@ export default function StokSparepart() {
     const updated = [...categories, formatted];
     setCategories(updated);
     localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const handleRenameCategory = (oldCatName, newCatName) => {
+    const trimmedOld = (oldCatName || '').trim();
+    const formattedNew = (newCatName || '').trim();
+    if (!trimmedOld || !formattedNew) return;
+
+    const existing = categories.find(
+      (c) => c.toLowerCase() === formattedNew.toLowerCase()
+    );
+    const targetName = existing || formattedNew;
+
+    // 1. Perbarui daftar kategori tersimpan
+    const nextCategories = categories
+      .map((c) => (c === trimmedOld ? targetName : c))
+      .filter((c, idx, arr) => arr.indexOf(c) === idx);
+
+    setCategories(nextCategories);
+    localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(nextCategories));
+
+    // 2. Perbarui semua barang yang memakai nama kategori lama
+    const latestParts = getSpareparts();
+    latestParts.forEach((part) => {
+      if (part.kategori === trimmedOld) {
+        updateSparepart(part.id, { ...part, kategori: targetName });
+      }
+    });
+    window.dispatchEvent(new Event('spareparts-updated'));
+
+    // 3. Sinkronkan state pilihan aktif & filter
+    if (kategori === trimmedOld) {
+      setKategori(targetName);
+    }
+    if (selectedCategory === trimmedOld) {
+      setSelectedCategory(targetName);
+    }
+    setEditingItem((prev) =>
+      prev && prev.kategori === trimmedOld ? { ...prev, kategori: targetName } : prev
+    );
+
+    loadData();
+  };
+
+  const handleDeleteCategory = (catToDelete) => {
+    const trimmedTarget = (catToDelete || '').trim();
+    if (!trimmedTarget) return;
+
+    // 1. Hapus kategori dari daftar tersimpan
+    const nextCategories = categories.filter((c) => c !== trimmedTarget);
+    const fallbackCategory = nextCategories[0] || '';
+
+    setCategories(nextCategories);
+    localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(nextCategories));
+
+    // 2. Pindahkan barang yang masih memakai kategori terhapus ke kategori pengganti
+    const latestParts = getSpareparts();
+    let hasPartChanges = false;
+    latestParts.forEach((part) => {
+      if (part.kategori === trimmedTarget) {
+        updateSparepart(part.id, { ...part, kategori: fallbackCategory });
+        hasPartChanges = true;
+      }
+    });
+    if (hasPartChanges) {
+      window.dispatchEvent(new Event('spareparts-updated'));
+    }
+
+    // 3. Sinkronkan pilihan aktif & filter tab
+    if (kategori === trimmedTarget) {
+      setKategori(fallbackCategory);
+    }
+    if (selectedCategory === trimmedTarget) {
+      setSelectedCategory('Semua');
+    }
+    setEditingItem((prev) =>
+      prev && prev.kategori === trimmedTarget ? { ...prev, kategori: fallbackCategory } : prev
+    );
+
+    loadData();
   };
 
   const handleCreate = (e) => {
@@ -106,8 +194,11 @@ export default function StokSparepart() {
   };
 
   const getStockStatus = (item) => {
-    const ratio = item.stok / Math.max(1, item.minStok);
-    if (item.stok <= 5 || ratio <= 0.25) {
+    const currentStock = Number(item.stok) || 0;
+    const minStock = Math.max(1, Number(item.minStok) || 1);
+    const ratio = currentStock / minStock;
+
+    if (currentStock <= 5 || ratio <= 0.25) {
       return {
         label: 'Kritis',
         badge: 'bg-red-100 text-red-700',
@@ -116,7 +207,7 @@ export default function StokSparepart() {
         dot: 'bg-red-500',
       };
     }
-    if (item.stok < item.minStok) {
+    if (currentStock <= minStock) {
       return {
         label: 'Menipis',
         badge: 'bg-amber-100 text-amber-800',
@@ -142,9 +233,12 @@ export default function StokSparepart() {
     return matchSearch && matchCat;
   });
 
-  const lowStockItems = items.filter((item) => item.stok < item.minStok);
+  const lowStockItems = items.filter(
+    (item) => (Number(item.stok) || 0) <= Math.max(1, Number(item.minStok) || 1)
+  );
   const totalRestockNeeded = lowStockItems.reduce(
-    (sum, item) => sum + Math.max(0, item.minStok - item.stok),
+    (sum, item) =>
+      sum + Math.max(0, (Number(item.minStok) || 0) - (Number(item.stok) || 0)),
     0
   );
 
@@ -243,6 +337,8 @@ export default function StokSparepart() {
                 onChange={setKategori}
                 options={categories}
                 onAddNew={handleAddCategory}
+                onRenameOption={handleRenameCategory}
+                onDeleteOption={handleDeleteCategory}
                 addNewLabel="Tambah Kategori Baru"
                 addNewPlaceholder="Contoh: Aksesoris"
               />
@@ -311,14 +407,91 @@ export default function StokSparepart() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* KOLOM KIRI: Daftar Suku Cadang */}
         <div className="lg:col-span-8 bg-white rounded-3xl shadow-sm p-5 sm:p-6">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between gap-2 mb-4">
             <h3 className="text-base font-extrabold text-[#260000]">Daftar Suku Cadang</h3>
-            <span className="text-xs font-bold text-[#8C0000]">
+            <span className="text-xs font-bold text-[#8C0000] text-right">
               {items.length} item • {lowStockItems.length} perlu restok
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Tampilan Kartu Ringkas di Mobile (< md) agar tidak perlu geser kanan-kiri */}
+          <div className="md:hidden space-y-3">
+            {filteredItems.length === 0 ? (
+              <div className="py-10 text-center text-xs text-gray-400 font-semibold rounded-2xl bg-[#FBF8F8]">
+                Belum ada data suku cadang.
+              </div>
+            ) : (
+              filteredItems.map((item) => {
+                const st = getStockStatus(item);
+                const pct = Math.min(
+                  100,
+                  Math.round(((Number(item.stok) || 0) / Math.max(1, Number(item.minStok) || 1)) * 100)
+                );
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-2xl border border-gray-100 p-3.5 space-y-2.5 ${st.rowBg}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-[#260000] leading-snug">
+                          {item.nama}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5">{item.kategori || '-'}</p>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 ${st.badge}`}
+                      >
+                        {st.label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-1">
+                      <span className="text-sm font-black text-[#260000]">
+                        {formatRupiah(item.harga)}
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <div className="w-16 h-1.5 bg-gray-100 rounded-full overflow-hidden shrink-0">
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className={`h-full rounded-full ${st.bar}`}
+                          />
+                        </div>
+                        <span className="text-xs font-bold text-[#260000] whitespace-nowrap">
+                          {item.stok} pcs
+                        </span>
+                      </div>
+                    </div>
+
+                    {isOwner && (
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100/80">
+                        <button
+                          type="button"
+                          onClick={() => setEditingItem({ ...item })}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-[#260000] text-gray-700 hover:text-white text-xs font-bold transition cursor-pointer outline-none"
+                        >
+                          <Pencil size={12} />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickRestock(item.id, 1)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] text-xs font-extrabold transition cursor-pointer outline-none"
+                        >
+                          <span>+1 Stok</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Tampilan Tabel di Tablet & Desktop (>= md) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
                 <tr className="text-[11px] font-bold text-gray-400 uppercase border-b border-gray-100">
@@ -331,62 +504,76 @@ export default function StokSparepart() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filteredItems.map((item) => {
-                  const st = getStockStatus(item);
-                  const pct = Math.min(100, Math.round((item.stok / Math.max(1, item.minStok)) * 100));
+                {filteredItems.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={isOwner ? 6 : 5}
+                      className="py-10 text-center text-xs text-gray-400 font-semibold"
+                    >
+                      Belum ada data suku cadang.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredItems.map((item) => {
+                    const st = getStockStatus(item);
+                    const pct = Math.min(
+                      100,
+                      Math.round(((Number(item.stok) || 0) / Math.max(1, Number(item.minStok) || 1)) * 100)
+                    );
 
-                  return (
-                    <tr key={item.id} className={`${st.rowBg} hover:bg-gray-50/80 transition`}>
-                      <td className="py-3.5 pr-3 font-bold text-[#260000]">{item.nama}</td>
-                      <td className="py-3.5 px-3 text-xs text-gray-500">{item.kategori}</td>
-                      <td className="py-3.5 px-3 font-extrabold text-[#260000]">
-                        {formatRupiah(item.harga)}
-                      </td>
-                      <td className="py-3.5 px-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-16 h-1.5 bg-gray-100 rounded-full overflow-hidden shrink-0">
-                            <div
-                              style={{ width: `${pct}%` }}
-                              className={`h-full rounded-full ${st.bar}`}
-                            />
-                          </div>
-                          <span className="font-bold text-xs text-[#260000] whitespace-nowrap">
-                            {item.stok} pcs
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-3">
-                        <span
-                          className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${st.badge}`}
-                        >
-                          {st.label}
-                        </span>
-                      </td>
-                      {isOwner && (
-                        <td className="py-3.5 pl-3 text-right">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setEditingItem({ ...item })}
-                              title="Edit detail suku cadang"
-                              className="w-7 h-7 rounded-full bg-gray-100 hover:bg-[#260000] text-gray-700 hover:text-white inline-flex items-center justify-center transition cursor-pointer outline-none"
-                            >
-                              <Pencil size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleQuickRestock(item.id, 1)}
-                              title="Tambah +1 stok"
-                              className="w-7 h-7 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-black inline-flex items-center justify-center transition cursor-pointer outline-none"
-                            >
-                              +
-                            </button>
+                    return (
+                      <tr key={item.id} className={`${st.rowBg} hover:bg-gray-50/80 transition`}>
+                        <td className="py-3.5 pr-3 font-bold text-[#260000]">{item.nama}</td>
+                        <td className="py-3.5 px-3 text-xs text-gray-500">{item.kategori || '-'}</td>
+                        <td className="py-3.5 px-3 font-extrabold text-[#260000]">
+                          {formatRupiah(item.harga)}
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-16 h-1.5 bg-gray-100 rounded-full overflow-hidden shrink-0">
+                              <div
+                                style={{ width: `${pct}%` }}
+                                className={`h-full rounded-full ${st.bar}`}
+                              />
+                            </div>
+                            <span className="font-bold text-xs text-[#260000] whitespace-nowrap">
+                              {item.stok} pcs
+                            </span>
                           </div>
                         </td>
-                      )}
-                    </tr>
-                  );
-                })}
+                        <td className="py-3.5 px-3">
+                          <span
+                            className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${st.badge}`}
+                          >
+                            {st.label}
+                          </span>
+                        </td>
+                        {isOwner && (
+                          <td className="py-3.5 pl-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingItem({ ...item })}
+                                title="Edit detail suku cadang"
+                                className="w-7 h-7 rounded-full bg-gray-100 hover:bg-[#260000] text-gray-700 hover:text-white inline-flex items-center justify-center transition cursor-pointer outline-none"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickRestock(item.id, 1)}
+                                title="Tambah +1 stok"
+                                className="w-7 h-7 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-black inline-flex items-center justify-center transition cursor-pointer outline-none"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -412,7 +599,10 @@ export default function StokSparepart() {
             ) : (
               lowStockItems.map((item) => {
                 const st = getStockStatus(item);
-                const needed = Math.max(1, item.minStok - item.stok);
+                const needed = Math.max(
+                  1,
+                  (Number(item.minStok) || 0) - (Number(item.stok) || 0)
+                );
 
                 return (
                   <div
@@ -474,9 +664,10 @@ export default function StokSparepart() {
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-visible"
+            style={MODAL_SHADOW_STYLE}
+            className="w-full max-w-md rounded-3xl bg-[#8C0000] overflow-hidden outline-none"
           >
-            <div className="bg-[#8C0000] text-white px-5 py-4 rounded-t-3xl flex items-center justify-between">
+            <div className="bg-[#8C0000] text-white px-5 py-4 flex items-center justify-between">
               <div>
                 <h3 className="font-extrabold text-base">Edit Suku Cadang</h3>
                 <p className="text-[11px] text-[#FFE100] font-semibold">{editingItem.kode}</p>
@@ -490,7 +681,7 @@ export default function StokSparepart() {
               </button>
             </div>
 
-            <div className="p-5 space-y-3.5 text-xs sm:text-sm">
+            <div className="bg-white p-5 space-y-3.5 text-xs sm:text-sm">
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   Nama Suku Cadang
@@ -512,6 +703,8 @@ export default function StokSparepart() {
                     onChange={(val) => setEditingItem({ ...editingItem, kategori: val })}
                     options={categories}
                     onAddNew={handleAddCategory}
+                    onRenameOption={handleRenameCategory}
+                    onDeleteOption={handleDeleteCategory}
                     addNewLabel="Tambah Kategori Baru"
                     addNewPlaceholder="Contoh: Aksesoris"
                   />

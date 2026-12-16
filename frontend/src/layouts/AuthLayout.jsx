@@ -40,9 +40,11 @@ export default function AuthLayout({
 
         {/* 3. Konten Utama */}
         <div className="relative z-10">
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#FFE100] flex items-center justify-center shadow-xs mb-5">
-            <span className="text-2xl font-black text-[#8C0000]">M</span>
-          </div>
+        <img
+          src="/logo-mandalika.png"
+          alt="Mandalika Motor"
+          className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white p-1 object-contain mb-5 shadow-xs"
+        />
           <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
             Mandalika Motor
           </h1>

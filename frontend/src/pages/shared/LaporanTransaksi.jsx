@@ -32,250 +32,30 @@ import {
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomDatePicker from '../../components/CustomDatePicker';
 
-const DATA_BY_PERIOD = {
-  harian: {
-    label: 'Hari Ini',
-    omzet: 4875000,
-    pertumbuhan: '+12% dari kemarin',
-    totalTrx: 23,
-    lunasTrx: 18,
-    menungguTrx: 4,
-    batalTrx: 1,
-    rataRata: 211950,
-    rataServisRingan: 145000,
-    rataServisBesar: 680000,
-    rataSparepart: 178000,
-    tertinggi: 1250000,
-    ketTertinggi: 'Servis besar & ganti rantai',
-    chart: [
-      { label: '08.00', nilai: 350000 },
-      { label: '09.00', nilai: 550000 },
-      { label: '10.00', nilai: 820000 },
-      { label: '11.00', nilai: 1100000 },
-      { label: '12.00', nilai: 450000 },
-      { label: '13.00', nilai: 700000 },
-      { label: '14.00', nilai: 905000 },
-    ],
-    transactions: [
-      {
-        nota: 'MM-1112-007',
-        waktu: '14.32',
-        pelanggan: 'Pak Rahman',
-        kendaraan: 'Vario 125 / DR 1234 AB',
-        layanan: 'Servis rutin + kampas rem depan',
-        metode: 'QRIS',
-        total: 230000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-006',
-        waktu: '13.58',
-        pelanggan: 'Bu Sari',
-        kendaraan: 'Honda Beat / DR 2210 CD',
-        layanan: 'Ganti oli mesin & filter udara',
-        metode: 'QRIS',
-        total: 185000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-005',
-        waktu: '13.10',
-        pelanggan: 'Pak Joko',
-        kendaraan: 'Yamaha NMAX / DR 5521 EF',
-        layanan: 'Servis CVT + kampas rem belakang',
-        metode: 'Tunai',
-        total: 342000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-004',
-        waktu: '12.45',
-        pelanggan: 'Dewi',
-        kendaraan: 'Vario 125 / DR 7788 GH',
-        layanan: 'Ganti busi NGK & cek kelistrikan',
-        metode: 'Virtual Account',
-        total: 95000,
-        status: 'Menunggu',
-      },
-      {
-        nota: 'MM-1112-003',
-        waktu: '11.20',
-        pelanggan: 'Lalu Ahmad',
-        kendaraan: 'Supra X / DR 3342 IJ',
-        layanan: 'Servis besar & ganti rantai set',
-        metode: 'QRIS',
-        total: 1250000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-002',
-        waktu: '10.15',
-        pelanggan: 'Pak Hadi',
-        kendaraan: 'Scoopy / DR 9087 KL',
-        layanan: 'Ganti oli MPX2 + oli gardan',
-        metode: 'Tunai',
-        total: 160000,
-        status: 'Lunas',
-      },
-    ],
-  },
-  mingguan: {
-    label: 'Minggu Ini (7 Hari)',
-    omzet: 24650000,
-    pertumbuhan: '+8.4% dari minggu lalu',
-    totalTrx: 118,
-    lunasTrx: 109,
-    menungguTrx: 6,
-    batalTrx: 3,
-    rataRata: 208890,
-    rataServisRingan: 142000,
-    rataServisBesar: 740000,
-    rataSparepart: 185000,
-    tertinggi: 1850000,
-    ketTertinggi: 'Overhaul mesin matic',
-    chart: [
-      { label: 'Sen', nilai: 2800000 },
-      { label: 'Sel', nilai: 3100000 },
-      { label: 'Rab', nilai: 2950000 },
-      { label: 'Kam', nilai: 3400000 },
-      { label: 'Jum', nilai: 3200000 },
-      { label: 'Sab', nilai: 4900000 },
-      { label: 'Min', nilai: 4300000 },
-    ],
-    transactions: [
-      {
-        nota: 'MM-1111-029',
-        waktu: 'Sab, 15.10',
-        pelanggan: 'Hendra Wijaya',
-        kendaraan: 'PCX 160 / DR 8812 AA',
-        layanan: 'Overhaul mesin matic + roller & v-belt',
-        metode: 'QRIS',
-        total: 1850000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1110-021',
-        waktu: 'Jum, 14.05',
-        pelanggan: 'Pak Zulkifli',
-        kendaraan: 'CB150R / DR 6120 BB',
-        layanan: 'Ganti rantai set + kampas kopling',
-        metode: 'Virtual Account',
-        total: 890000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1109-018',
-        waktu: 'Kam, 11.40',
-        pelanggan: 'Mbak Nisa',
-        kendaraan: 'Vespa Sprint / DR 4099 CC',
-        layanan: 'Servis CVT lengkap + ban belakang',
-        metode: 'QRIS',
-        total: 760000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1108-014',
-        waktu: 'Rab, 16.20',
-        pelanggan: 'Bagus Pratama',
-        kendaraan: 'Aerox 155 / DR 7311 DD',
-        layanan: 'Ganti aki GS 12V + servis injeksi',
-        metode: 'Tunai',
-        total: 465000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1107-009',
-        waktu: 'Sel, 10.30',
-        pelanggan: 'Ibu Yuni',
-        kendaraan: 'Scoopy / DR 5102 EE',
-        layanan: 'Ganti oli + kampas rem depan',
-        metode: 'Virtual Account',
-        total: 145000,
-        status: 'Menunggu',
-      },
-    ],
-  },
-  bulanan: {
-    label: 'Bulan Ini',
-    omzet: 68450000,
-    pertumbuhan: '+15.2% dari bulan lalu',
-    totalTrx: 312,
-    lunasTrx: 294,
-    menungguTrx: 12,
-    batalTrx: 6,
-    rataRata: 219000,
-    rataServisRingan: 148000,
-    rataServisBesar: 795000,
-    rataSparepart: 192000,
-    tertinggi: 1850000,
-    ketTertinggi: 'Servis besar & sparepart',
-    chart: [
-      { label: '1', nilai: 5600000 },
-      { label: '2', nilai: 6200000 },
-      { label: '3', nilai: 5100000 },
-      { label: '4', nilai: 5900000 },
-      { label: '5', nilai: 6800000 },
-      { label: '6', nilai: 7100000 },
-      { label: '7', nilai: 4200000 },
-      { label: '8', nilai: 5400000 },
-      { label: '9', nilai: 6000000 },
-      { label: '10', nilai: 6500000 },
-      { label: '11', nilai: 4800000 },
-      { label: '12', nilai: 4850000 },
-    ],
-    transactions: [
-      {
-        nota: 'MM-1111-029',
-        waktu: '11 Nov 2026',
-        pelanggan: 'Hendra Wijaya',
-        kendaraan: 'PCX 160 / DR 8812 AA',
-        layanan: 'Servis besar & sparepart CVT',
-        metode: 'QRIS',
-        total: 1850000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1105-044',
-        waktu: '05 Nov 2026',
-        pelanggan: 'Arman Maulana',
-        kendaraan: 'KLX 150 / DR 9921 FF',
-        layanan: 'Turun mesin & ganti blok seher',
-        metode: 'Virtual Account',
-        total: 1620000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-003',
-        waktu: '12 Nov 2026',
-        pelanggan: 'Lalu Ahmad',
-        kendaraan: 'Supra X / DR 3342 IJ',
-        layanan: 'Servis besar & ganti rantai set',
-        metode: 'QRIS',
-        total: 1250000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1102-019',
-        waktu: '02 Nov 2026',
-        pelanggan: 'Siti Aminah',
-        kendaraan: 'NMAX / DR 2488 GG',
-        layanan: 'Ganti sepasang ban luar + servis',
-        metode: 'Tunai',
-        total: 640000,
-        status: 'Lunas',
-      },
-      {
-        nota: 'MM-1112-004',
-        waktu: '12 Nov 2026',
-        pelanggan: 'Dewi',
-        kendaraan: 'Vario 125 / DR 7788 GH',
-        layanan: 'Ganti busi NGK & cek kelistrikan',
-        metode: 'Virtual Account',
-        total: 95000,
-        status: 'Menunggu',
-      },
-    ],
-  },
+function createEmptyReportPeriod(label) {
+  return {
+    label,
+    omzet: 0,
+    pertumbuhan: 'Belum ada data pembanding',
+    totalTrx: 0,
+    lunasTrx: 0,
+    menungguTrx: 0,
+    batalTrx: 0,
+    rataRata: 0,
+    rataServisRingan: 0,
+    rataServisBesar: 0,
+    rataSparepart: 0,
+    tertinggi: 0,
+    ketTertinggi: '-',
+    chart: [],
+    transactions: [],
+  };
+}
+
+const EMPTY_DATA_BY_PERIOD = {
+  harian: createEmptyReportPeriod('Hari Ini'),
+  mingguan: createEmptyReportPeriod('Minggu Ini (7 Hari)'),
+  bulanan: createEmptyReportPeriod('Bulan Ini'),
 };
 
 function normalizePaymentMethod(metode) {
@@ -584,9 +364,9 @@ function buildFullCashierReportCanvases({
   ctx.fillText('Rincian per Kategori', rx + 20, y + 30);
 
   const categories = [
-    { nama: 'Servis', porsi: '58%', nilai: Math.round(data.omzet * 0.58) },
-    { nama: 'Suku cadang', porsi: '27%', nilai: Math.round(data.omzet * 0.27) },
-    { nama: 'Oli', porsi: '15%', nilai: Math.round(data.omzet * 0.15) },
+    { nama: 'Servis', porsi: data.omzet > 0 ? '58%' : '0%', nilai: Math.round(data.omzet * 0.58) },
+    { nama: 'Suku cadang', porsi: data.omzet > 0 ? '27%' : '0%', nilai: Math.round(data.omzet * 0.27) },
+    { nama: 'Oli', porsi: data.omzet > 0 ? '15%' : '0%', nilai: Math.round(data.omzet * 0.15) },
   ];
 
   let ty = y + 66;
@@ -1110,28 +890,34 @@ function ReportSummarySection({
                 style={{ height: '124px' }}
                 className="flex items-end gap-1.5 pt-4 px-2.5 pb-1 bg-[#FBF8F8] rounded-xl"
               >
-                {previewData.chart.map((bar, i) => {
-                  const barPx = Math.max(14, Math.round((bar.nilai / maxChartVal) * 76));
-                  const isHighlight = i === previewData.chart.length - 1;
-                  return (
-                    <div
-                      key={i}
-                      style={{ height: '100%' }}
-                      className="flex-1 flex flex-col items-center justify-end gap-1"
-                    >
+                {previewData.chart.length === 0 ? (
+                  <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-400 font-semibold">
+                    Belum ada data grafik.
+                  </div>
+                ) : (
+                  previewData.chart.map((bar, i) => {
+                    const barPx = Math.max(14, Math.round((bar.nilai / maxChartVal) * 76));
+                    const isHighlight = i === previewData.chart.length - 1;
+                    return (
                       <div
-                        style={{
-                          height: `${barPx}px`,
-                          backgroundColor: isHighlight ? '#FFE100' : '#8C0000',
-                        }}
-                        className="w-full rounded-t"
-                      />
-                      <span className="text-[9px] text-gray-500 font-semibold leading-none">
-                        {bar.label}
-                      </span>
-                    </div>
-                  );
-                })}
+                        key={i}
+                        style={{ height: '100%' }}
+                        className="flex-1 flex flex-col items-center justify-end gap-1"
+                      >
+                        <div
+                          style={{
+                            height: `${barPx}px`,
+                            backgroundColor: isHighlight ? '#FFE100' : '#8C0000',
+                          }}
+                          className="w-full rounded-t"
+                        />
+                        <span className="text-[9px] text-gray-500 font-semibold leading-none">
+                          {bar.label}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
@@ -1154,21 +940,21 @@ function ReportSummarySection({
                 <tbody className="divide-y divide-gray-50">
                   <tr>
                     <td className="py-2 font-bold text-[#260000]">Servis</td>
-                    <td className="py-2 text-gray-500">58%</td>
+                    <td className="py-2 text-gray-500">{previewData.omzet > 0 ? '58%' : '0%'}</td>
                     <td className="py-2 text-right font-extrabold text-[#260000]">
                       {formatRupiah(Math.round(previewData.omzet * 0.58))}
                     </td>
                   </tr>
                   <tr>
                     <td className="py-2 font-bold text-[#260000]">Suku cadang</td>
-                    <td className="py-2 text-gray-500">27%</td>
+                    <td className="py-2 text-gray-500">{previewData.omzet > 0 ? '27%' : '0%'}</td>
                     <td className="py-2 text-right font-extrabold text-[#260000]">
                       {formatRupiah(Math.round(previewData.omzet * 0.27))}
                     </td>
                   </tr>
                   <tr>
                     <td className="py-2 font-bold text-[#260000]">Oli</td>
-                    <td className="py-2 text-gray-500">15%</td>
+                    <td className="py-2 text-gray-500">{previewData.omzet > 0 ? '15%' : '0%'}</td>
                     <td className="py-2 text-right font-extrabold text-[#260000]">
                       {formatRupiah(Math.round(previewData.omzet * 0.15))}
                     </td>
@@ -1296,7 +1082,7 @@ function ReportFooterBar({ userName, paperSize, orientation, pageNumber, totalPa
   return (
     <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between text-[10px] text-gray-400">
       <span>
-        Dicetak oleh {userName || 'Kasir Mandalika'} · Mandalika Motor ({paperSize} - {orientation})
+        Dicetak oleh {userName || 'Pengguna'} · Mandalika Motor ({paperSize} - {orientation})
       </span>
       <span>
         Halaman {pageNumber} / {totalPages}
@@ -1308,23 +1094,13 @@ function ReportFooterBar({ userName, paperSize, orientation, pageNumber, totalPa
 export default function LaporanTransaksi() {
   const user = (() => {
     try {
-      return (
-        JSON.parse(localStorage.getItem('user')) || {
-          username: 'kasir_mandalika',
-          name: 'Kasir Mandalika',
-          role: 'kasir',
-        }
-      );
+      return JSON.parse(localStorage.getItem('user')) || { role: 'kasir' };
     } catch {
-      return {
-        username: 'kasir_mandalika',
-        name: 'Kasir Mandalika',
-        role: 'kasir',
-      };
+      return { role: 'kasir' };
     }
   })();
 
-  const displayName = user.username || user.name || 'Kasir Mandalika';
+  const displayName = user.username || user.name || 'Pengguna';
   const isOwner = user.role === 'owner';
 
   const todayISO = new Date().toISOString().split('T')[0];
@@ -1356,19 +1132,20 @@ export default function LaporanTransaksi() {
   const [viewerPage, setViewerPage] = useState(1);
 
   const activePeriodKey = isOwner ? (period === 'custom' ? 'bulanan' : period) : 'harian';
-  const currentData = DATA_BY_PERIOD[activePeriodKey];
+  const currentData = EMPTY_DATA_BY_PERIOD[activePeriodKey];
 
   const previewPeriodKey = isOwner
     ? pdfPeriod === 'custom'
       ? 'bulanan'
       : pdfPeriod
     : 'harian';
-  const previewData = DATA_BY_PERIOD[previewPeriodKey];
+  const previewData = EMPTY_DATA_BY_PERIOD[previewPeriodKey];
 
   const getPaymentBreakdown = (data) => {
-    const qrisTrx = Math.round(data.totalTrx * 0.52);
-    const tunaiTrx = Math.round(data.totalTrx * 0.31);
-    const vaTrx = Math.max(1, data.totalTrx - qrisTrx - tunaiTrx);
+    const hasTrx = data.totalTrx > 0;
+    const qrisTrx = hasTrx ? Math.round(data.totalTrx * 0.52) : 0;
+    const tunaiTrx = hasTrx ? Math.round(data.totalTrx * 0.31) : 0;
+    const vaTrx = hasTrx ? Math.max(0, data.totalTrx - qrisTrx - tunaiTrx) : 0;
 
     const qrisNominal = Math.round(data.omzet * 0.52);
     const tunaiNominal = Math.round(data.omzet * 0.31);
@@ -1377,27 +1154,27 @@ export default function LaporanTransaksi() {
     return [
       {
         nama: 'QRIS',
-        persen: 52,
+        persen: hasTrx ? 52 : 0,
         trx: qrisTrx,
         nominal: qrisNominal,
         color: 'bg-[#8C0000]',
-        barWidth: 'w-[78%]',
+        barWidth: hasTrx ? 'w-[78%]' : 'w-0',
       },
       {
         nama: 'Tunai',
-        persen: 31,
+        persen: hasTrx ? 31 : 0,
         trx: tunaiTrx,
         nominal: tunaiNominal,
         color: 'bg-[#FFE100]',
-        barWidth: 'w-[52%]',
+        barWidth: hasTrx ? 'w-[52%]' : 'w-0',
       },
       {
         nama: 'Virtual Account',
-        persen: 17,
+        persen: hasTrx ? 17 : 0,
         trx: vaTrx,
         nominal: vaNominal,
         color: 'bg-[#260000]',
-        barWidth: 'w-[30%]',
+        barWidth: hasTrx ? 'w-[30%]' : 'w-0',
       },
     ];
   };
@@ -1478,7 +1255,7 @@ export default function LaporanTransaksi() {
   };
 
   const handleDownloadPdf = () => {
-    const cashierDailyData = DATA_BY_PERIOD.harian;
+    const cashierDailyData = EMPTY_DATA_BY_PERIOD.harian;
     const targetData = !isOwner ? cashierDailyData : previewData;
     const targetPayments = getPaymentBreakdown(targetData);
     const targetPeriodText = !isOwner ? todayReadable : activePeriodText;
@@ -1634,30 +1411,36 @@ export default function LaporanTransaksi() {
             </h3>
             <p className="text-xs text-gray-400 mb-4">Dalam rupiah</p>
             <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={currentData.chart}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                  <YAxis
-                    tick={{ fontSize: 11 }}
-                    tickFormatter={(val) =>
-                      val >= 1000000 ? `${(val / 1000000).toFixed(1)}jt` : `${val / 1000}rb`
-                    }
-                  />
-                  <Tooltip
-                    content={<ExactNominalTooltip />}
-                    cursor={{ fill: '#8C0000', fillOpacity: 0.08, radius: 10 }}
-                  />
-                  <Bar dataKey="nilai" radius={[8, 8, 0, 0]}>
-                    {currentData.chart.map((_, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={idx === currentData.chart.length - 1 ? '#FFE100' : '#8C0000'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {currentData.chart.length === 0 ? (
+                <div className="h-full rounded-xl bg-[#FBF8F8] border border-dashed border-gray-200 flex items-center justify-center text-xs font-semibold text-gray-400">
+                  Belum ada data grafik pendapatan pada periode ini.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={currentData.chart}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                    <YAxis
+                      tick={{ fontSize: 11 }}
+                      tickFormatter={(val) =>
+                        val >= 1000000 ? `${(val / 1000000).toFixed(1)}jt` : `${val / 1000}rb`
+                      }
+                    />
+                    <Tooltip
+                      content={<ExactNominalTooltip />}
+                      cursor={{ fill: '#8C0000', fillOpacity: 0.08, radius: 10 }}
+                    />
+                    <Bar dataKey="nilai" radius={[8, 8, 0, 0]}>
+                      {currentData.chart.map((_, idx) => (
+                        <Cell
+                          key={idx}
+                          fill={idx === currentData.chart.length - 1 ? '#FFE100' : '#8C0000'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
@@ -1795,36 +1578,44 @@ export default function LaporanTransaksi() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredTrxList.map((trx) => (
-                    <tr key={trx.nota} className="hover:bg-gray-50/80 transition">
-                      <td className="py-3 pr-3 font-extrabold text-[#8C0000] whitespace-nowrap">
-                        {trx.nota}
-                      </td>
-                      <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">
-                        {trx.waktu}
-                      </td>
-                      <td className="py-3 px-3">
-                        <p className="font-bold text-[#260000]">{trx.pelanggan}</p>
-                        <p className="text-[11px] text-gray-400">{trx.kendaraan}</p>
-                      </td>
-                      <td className="py-3 px-3 text-xs text-gray-600">{trx.layanan}</td>
-                      <td className="py-3 px-3 font-bold text-xs text-[#260000]">{trx.metode}</td>
-                      <td className="py-3 px-3 text-right font-extrabold text-[#260000] whitespace-nowrap">
-                        {formatRupiah(trx.total)}
-                      </td>
-                      <td className="py-3 pl-3 text-right">
-                        <span
-                          className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${
-                            trx.status === 'Lunas'
-                              ? 'bg-green-100 text-green-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {trx.status}
-                        </span>
+                  {filteredTrxList.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-xs text-gray-400 font-semibold">
+                        Belum ada transaksi tercatat pada periode ini.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredTrxList.map((trx) => (
+                      <tr key={trx.nota} className="hover:bg-gray-50/80 transition">
+                        <td className="py-3 pr-3 font-extrabold text-[#8C0000] whitespace-nowrap">
+                          {trx.nota}
+                        </td>
+                        <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">
+                          {trx.waktu}
+                        </td>
+                        <td className="py-3 px-3">
+                          <p className="font-bold text-[#260000]">{trx.pelanggan}</p>
+                          <p className="text-[11px] text-gray-400">{trx.kendaraan}</p>
+                        </td>
+                        <td className="py-3 px-3 text-xs text-gray-600">{trx.layanan}</td>
+                        <td className="py-3 px-3 font-bold text-xs text-[#260000]">{trx.metode}</td>
+                        <td className="py-3 px-3 text-right font-extrabold text-[#260000] whitespace-nowrap">
+                          {formatRupiah(trx.total)}
+                        </td>
+                        <td className="py-3 pl-3 text-right">
+                          <span
+                            className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${
+                              trx.status === 'Lunas'
+                                ? 'bg-green-100 text-green-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {trx.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1913,57 +1704,63 @@ export default function LaporanTransaksi() {
           </div>
 
           <div className="space-y-3">
-            {sortedHighestTrx.map((item, idx) => (
-              <div
-                key={item.nota}
-                className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  idx === 0
-                    ? 'bg-[#FFFDF2] border-[#FFE100]'
-                    : 'bg-[#FBF8F8] border-gray-100'
-                }`}
-              >
-                <div className="flex items-start gap-3.5">
-                  <div
-                    className={`w-8 h-8 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
-                      idx === 0
-                        ? 'bg-[#8C0000] text-[#FFE100]'
-                        : 'bg-white text-[#260000] border border-gray-200'
-                    }`}
-                  >
-                    #{idx + 1}
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-extrabold text-xs text-[#8C0000]">{item.nota}</span>
-                      <span className="text-xs text-gray-400">• {item.waktu}</span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-white text-[11px] font-bold text-[#260000] border border-gray-200">
-                        {item.metode}
-                      </span>
-                    </div>
-                    <p className="font-extrabold text-sm text-[#260000] mt-1">
-                      {item.pelanggan}{' '}
-                      <span className="font-normal text-xs text-gray-500">({item.kendaraan})</span>
-                    </p>
-                    <p className="text-xs text-gray-600 mt-0.5">
-                      Layanan: <span className="font-semibold">{item.layanan}</span>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="text-left sm:text-right shrink-0">
-                  <p className="text-lg font-black text-[#8C0000]">{formatRupiah(item.total)}</p>
-                  <span
-                    className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                      item.status === 'Lunas'
-                        ? 'bg-green-100 text-green-700'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {item.status}
-                  </span>
-                </div>
+            {sortedHighestTrx.length === 0 ? (
+              <div className="py-10 text-center text-xs text-gray-400 font-semibold">
+                Belum ada data transaksi pada periode ini.
               </div>
-            ))}
+            ) : (
+              sortedHighestTrx.map((item, idx) => (
+                <div
+                  key={item.nota}
+                  className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    idx === 0
+                      ? 'bg-[#FFFDF2] border-[#FFE100]'
+                      : 'bg-[#FBF8F8] border-gray-100'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div
+                      className={`w-8 h-8 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
+                        idx === 0
+                          ? 'bg-[#8C0000] text-[#FFE100]'
+                          : 'bg-white text-[#260000] border border-gray-200'
+                      }`}
+                    >
+                      #{idx + 1}
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-extrabold text-xs text-[#8C0000]">{item.nota}</span>
+                        <span className="text-xs text-gray-400">• {item.waktu}</span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-white text-[11px] font-bold text-[#260000] border border-gray-200">
+                          {item.metode}
+                        </span>
+                      </div>
+                      <p className="font-extrabold text-sm text-[#260000] mt-1">
+                        {item.pelanggan}{' '}
+                        <span className="font-normal text-xs text-gray-500">({item.kendaraan})</span>
+                      </p>
+                      <p className="text-xs text-gray-600 mt-0.5">
+                        Layanan: <span className="font-semibold">{item.layanan}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-left sm:text-right shrink-0">
+                    <p className="text-lg font-black text-[#8C0000]">{formatRupiah(item.total)}</p>
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        item.status === 'Lunas'
+                          ? 'bg-green-100 text-green-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

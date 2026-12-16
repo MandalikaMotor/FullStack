@@ -17,146 +17,6 @@ import {
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
 
-const SAMPLE_TRANSACTIONS = [
-  {
-    id: 'MM-1112-007',
-    fullId: '#MM-20261112-007',
-    tanggal: 'Hari Ini',
-    waktu: '14.32',
-    pelanggan: 'Pak Rahman',
-    kendaraan: 'Vario 125 · DR 1234 AB',
-    kasir: 'Bocil Kematian',
-    metode: 'QRIS',
-    total: 230000,
-    tunaiDiterima: 230000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Servis rutin ringan', qty: 1, harga: 75000 },
-      { deskripsi: 'Oli mesin 0.8 L', qty: 1, harga: 58000 },
-      { deskripsi: 'Kampas rem depan', qty: 1, harga: 65000 },
-      { deskripsi: 'Jasa servis kelistrikan', qty: 1, harga: 32000 },
-    ],
-  },
-  {
-    id: 'MM-1112-006',
-    fullId: '#MM-20261112-006',
-    tanggal: 'Hari Ini',
-    waktu: '13.58',
-    pelanggan: 'Bu Sari',
-    kendaraan: 'Honda Beat · DR 2210 CD',
-    kasir: 'Bocil Kematian',
-    metode: 'QRIS',
-    total: 185000,
-    tunaiDiterima: 185000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Ganti oli & filter udara', qty: 1, harga: 105000 },
-      { deskripsi: 'Jasa servis ringan', qty: 1, harga: 80000 },
-    ],
-  },
-  {
-    id: 'MM-1112-005',
-    fullId: '#MM-20261112-005',
-    tanggal: 'Hari Ini',
-    waktu: '13.10',
-    pelanggan: 'Pak Joko',
-    kendaraan: 'Yamaha NMAX · DR 5521 EF',
-    kasir: 'Bocil Kematian',
-    metode: 'Tunai',
-    total: 342000,
-    tunaiDiterima: 350000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Servis CVT', qty: 1, harga: 120000 },
-      { deskripsi: 'Oli mesin 1 L', qty: 1, harga: 75000 },
-      { deskripsi: 'Kampas rem belakang', qty: 1, harga: 85000 },
-      { deskripsi: 'Jasa servis manual', qty: 1, harga: 62000 },
-    ],
-  },
-  {
-    id: 'MM-1112-004',
-    fullId: '#MM-20261112-004',
-    tanggal: 'Hari Ini',
-    waktu: '12.45',
-    pelanggan: 'Dewi',
-    kendaraan: 'Vario 125 · DR 7788 GH',
-    kasir: 'Bocil Kematian',
-    metode: 'VA BCA',
-    total: 95000,
-    tunaiDiterima: 0,
-    status: 'Menunggu',
-    items: [
-      { deskripsi: 'Busi NGK CPR9EA', qty: 1, harga: 30000 },
-      { deskripsi: 'Jasa cek kelistrikan', qty: 1, harga: 65000 },
-    ],
-  },
-  {
-    id: 'MM-1112-003',
-    fullId: '#MM-20261112-003',
-    tanggal: 'Hari Ini',
-    waktu: '11.20',
-    pelanggan: 'Lalu Ahmad',
-    kendaraan: 'Supra X · DR 3342 IJ',
-    kasir: 'Bocil Kematian',
-    metode: 'QRIS',
-    total: 1250000,
-    tunaiDiterima: 1250000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Overhaul mesin & ganti piston set', qty: 1, harga: 850000 },
-      { deskripsi: 'Jasa turun mesin', qty: 1, harga: 400000 },
-    ],
-  },
-  {
-    id: 'MM-1112-002',
-    fullId: '#MM-20261112-002',
-    tanggal: 'Hari Ini',
-    waktu: '10.15',
-    pelanggan: 'Pak Hadi',
-    kendaraan: 'Scoopy · DR 9087 KL',
-    kasir: 'Bocil Kematian',
-    metode: 'Tunai',
-    total: 160000,
-    tunaiDiterima: 200000,
-    status: 'Lunas',
-    items: [
-      { deskripsi: 'Oli MPX2 0.8 L + Oli Gardan', qty: 1, harga: 78000 },
-      { deskripsi: 'Jasa servis rutin', qty: 1, harga: 82000 },
-    ],
-  },
-  {
-    id: 'MM-1112-001',
-    fullId: '#MM-20261112-001',
-    tanggal: 'Hari Ini',
-    waktu: '09.05',
-    pelanggan: 'Ibu Ratna',
-    kendaraan: 'Mio M3 · DR 4410 MN',
-    kasir: 'Bocil Kematian',
-    metode: 'VA BNI',
-    total: 275000,
-    tunaiDiterima: 0,
-    status: 'Menunggu',
-    items: [
-      { deskripsi: 'Ban luar 80/90-14', qty: 1, harga: 215000 },
-      { deskripsi: 'Jasa pasang ban', qty: 1, harga: 60000 },
-    ],
-  },
-  {
-    id: 'MM-1111-031',
-    fullId: '#MM-20261111-031',
-    tanggal: 'Kemarin',
-    waktu: 'Kemarin 16.40',
-    pelanggan: 'Rudi',
-    kendaraan: 'Beat · DR 1190 OP',
-    kasir: 'Bocil Kematian',
-    metode: 'Tunai',
-    total: 120000,
-    tunaiDiterima: 0,
-    status: 'Dibatalkan',
-    items: [{ deskripsi: 'Servis CVT (Dibatalkan pelanggan)', qty: 1, harga: 120000 }],
-  },
-];
-
 const METHOD_FILTER_OPTIONS = [
   { label: 'Semua Metode', value: 'Semua' },
   { label: 'QRIS', value: 'QRIS' },
@@ -165,10 +25,13 @@ const METHOD_FILTER_OPTIONS = [
 ];
 
 export default function RiwayatTransaksi() {
-  const user = JSON.parse(localStorage.getItem('user')) || {
-    name: 'Bocil Kematian',
-    role: 'kasir',
-  };
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user')) || { role: 'kasir' };
+    } catch {
+      return { role: 'kasir' };
+    }
+  })();
   const isOwner = user.role === 'owner';
 
   const todayShort = new Intl.DateTimeFormat('id-ID', {
@@ -183,27 +46,35 @@ export default function RiwayatTransaksi() {
     { label: 'Kemarin', value: 'Kemarin' },
   ];
 
+  const [transactions] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [dateScope, setDateScope] = useState(isOwner ? 'Semua' : 'Hari Ini');
   const [selectedNota, setSelectedNota] = useState(null);
 
-  const filteredTransactions = SAMPLE_TRANSACTIONS.filter((trx) => {
+  const filteredTransactions = transactions.filter((trx) => {
     if (!isOwner && trx.tanggal !== 'Hari Ini') return false;
     if (isOwner && dateScope !== 'Semua' && trx.tanggal !== dateScope) return false;
 
     const matchSearch =
-      trx.id.toLowerCase().includes(search.toLowerCase()) ||
-      trx.pelanggan.toLowerCase().includes(search.toLowerCase()) ||
-      trx.kendaraan.toLowerCase().includes(search.toLowerCase());
+      (trx.id || '').toLowerCase().includes(search.toLowerCase()) ||
+      (trx.pelanggan || '').toLowerCase().includes(search.toLowerCase()) ||
+      (trx.kendaraan || '').toLowerCase().includes(search.toLowerCase());
 
     const matchStatus = statusFilter === 'Semua' || trx.status === statusFilter;
     const matchMethod =
-      methodFilter === 'Semua' || trx.metode.toLowerCase().includes(methodFilter.toLowerCase());
+      methodFilter === 'Semua' ||
+      (trx.metode || '').toLowerCase().includes(methodFilter.toLowerCase());
 
     return matchSearch && matchStatus && matchMethod;
   });
+
+  const todayTransactions = transactions.filter((t) => t.tanggal === 'Hari Ini');
+  const todayRevenue = todayTransactions
+    .filter((t) => t.status === 'Lunas')
+    .reduce((sum, t) => sum + (Number(t.total) || 0), 0);
+  const waitingPaymentCount = transactions.filter((t) => t.status === 'Menunggu').length;
 
   const handleShareWhatsApp = (nota) => {
     const pesan = `Halo ${nota.pelanggan}, berikut rincian nota servis Anda di *Mandalika Motor* (${nota.fullId}):\nKendaraan: ${nota.kendaraan}\nTotal: *${formatRupiah(nota.total)}*\nStatus: *${nota.status.toUpperCase()}*\nTerima kasih sudah servis!`;
@@ -291,7 +162,7 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Total transaksi hari ini</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">23</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">{todayTransactions.length}</p>
           </div>
         </div>
 
@@ -301,7 +172,7 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Pendapatan hari ini</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">{formatRupiah(4875000)}</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">{formatRupiah(todayRevenue)}</p>
           </div>
         </div>
 
@@ -311,7 +182,7 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Menunggu pembayaran</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">5</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">{waitingPaymentCount}</p>
           </div>
         </div>
       </div>
@@ -332,59 +203,67 @@ export default function RiwayatTransaksi() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredTransactions.map((trx) => (
-                <tr
-                  key={trx.id}
-                  onClick={() => setSelectedNota(trx)}
-                  className="group hover:bg-[#FFFDF2] transition cursor-pointer"
-                >
-                  <td className="py-3.5 pr-3 font-extrabold text-[#8C0000] whitespace-nowrap">
-                    {trx.id}
-                  </td>
-                  <td className="py-3.5 px-3 text-xs text-gray-500 whitespace-nowrap">
-                    {trx.waktu}
-                  </td>
-                  <td className="py-3.5 px-3">
-                    <p className="font-bold text-[#260000]">{trx.pelanggan}</p>
-                    <p className="text-[11px] text-gray-400">{trx.kendaraan}</p>
-                  </td>
-                  <td className="py-3.5 px-3 font-bold text-[#260000]">{trx.metode}</td>
-                  <td className="py-3.5 px-3 text-right font-extrabold text-[#260000] whitespace-nowrap">
-                    {formatRupiah(trx.total)}
-                  </td>
-                  <td className="py-3.5 px-3 text-center">
-                    <span
-                      className={`inline-block px-3.5 py-1 rounded-full text-[11px] font-extrabold ${
-                        trx.status === 'Lunas'
-                          ? 'bg-green-100 text-green-700'
-                          : trx.status === 'Menunggu'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-red-100 text-red-700'
-                      }`}
-                    >
-                      {trx.status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 pl-3 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedNota(trx);
-                        }}
-                        className="w-8 h-8 rounded-xl bg-[#F5F1F1] group-hover:bg-[#FFE100] text-[#8C0000] group-hover:text-[#260000] inline-flex items-center justify-center transition cursor-pointer"
-                        title="Lihat Nota Digital"
-                      >
-                        <FileText size={15} />
-                      </button>
-                      <span className="hidden sm:inline-block opacity-0 group-hover:opacity-100 transition px-2.5 py-1 rounded-lg bg-[#260000] text-white text-[11px] font-bold">
-                        Lihat nota
-                      </span>
-                    </div>
+              {filteredTransactions.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-xs text-gray-400 font-semibold">
+                    Belum ada riwayat transaksi.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredTransactions.map((trx) => (
+                  <tr
+                    key={trx.id}
+                    onClick={() => setSelectedNota(trx)}
+                    className="group hover:bg-[#FFFDF2] transition cursor-pointer"
+                  >
+                    <td className="py-3.5 pr-3 font-extrabold text-[#8C0000] whitespace-nowrap">
+                      {trx.id}
+                    </td>
+                    <td className="py-3.5 px-3 text-xs text-gray-500 whitespace-nowrap">
+                      {trx.waktu}
+                    </td>
+                    <td className="py-3.5 px-3">
+                      <p className="font-bold text-[#260000]">{trx.pelanggan}</p>
+                      <p className="text-[11px] text-gray-400">{trx.kendaraan}</p>
+                    </td>
+                    <td className="py-3.5 px-3 font-bold text-[#260000]">{trx.metode}</td>
+                    <td className="py-3.5 px-3 text-right font-extrabold text-[#260000] whitespace-nowrap">
+                      {formatRupiah(trx.total)}
+                    </td>
+                    <td className="py-3.5 px-3 text-center">
+                      <span
+                        className={`inline-block px-3.5 py-1 rounded-full text-[11px] font-extrabold ${
+                          trx.status === 'Lunas'
+                            ? 'bg-green-100 text-green-700'
+                            : trx.status === 'Menunggu'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-red-100 text-red-700'
+                        }`}
+                      >
+                        {trx.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 pl-3 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedNota(trx);
+                          }}
+                          className="w-8 h-8 rounded-xl bg-[#F5F1F1] group-hover:bg-[#FFE100] text-[#8C0000] group-hover:text-[#260000] inline-flex items-center justify-center transition cursor-pointer"
+                          title="Lihat Nota Digital"
+                        >
+                          <FileText size={15} />
+                        </button>
+                        <span className="hidden sm:inline-block opacity-0 group-hover:opacity-100 transition px-2.5 py-1 rounded-lg bg-[#260000] text-white text-[11px] font-bold">
+                          Lihat nota
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

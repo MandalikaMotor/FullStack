@@ -28,66 +28,29 @@ const CATEGORY_STORAGE_KEY = 'mandalika_sparepart_categories_v1';
 const CUSTOMER_HISTORY_KEY = 'mandalika_customer_history_v1';
 const DEFAULT_CATEGORIES = ['Mesin', 'Rem', 'Kelistrikan', 'Oli & Cairan', 'Ban & Roda'];
 
-const SEED_CUSTOMERS = [
-  {
-    id: 'CUST-101',
-    nama: 'Pak Rahman',
-    noHp: '0812-3456-7890',
-    motor: 'Honda Vario 125',
-    platNomor: 'DR 4512 MN',
-    jumlahServis: 4,
-    terakhirServis: '12 Nov 2026',
-  },
-  {
-    id: 'CUST-102',
-    nama: 'Bu Sari',
-    noHp: '0813-8821-4409',
-    motor: 'Honda Beat Street',
-    platNomor: 'DR 2190 KL',
-    jumlahServis: 3,
-    terakhirServis: '28 Nov 2026',
-  },
-  {
-    id: 'CUST-103',
-    nama: 'Pak Joko',
-    noHp: '0852-9012-3318',
-    motor: 'Yamaha NMAX 155',
-    platNomor: 'DR 8831 OP',
-    jumlahServis: 6,
-    terakhirServis: '04 Des 2026',
-  },
-  {
-    id: 'CUST-104',
-    nama: 'Dewi Anggraini',
-    noHp: '0878-6543-2190',
-    motor: 'Honda Vario 150',
-    platNomor: 'DR 3044 QR',
-    jumlahServis: 2,
-    terakhirServis: '09 Des 2026',
-  },
-];
-
 const PAYMENT_METHODS = [
   { id: 'QRIS', label: 'QRIS', icon: QrCode },
   { id: 'Tunai', label: 'Tunai', icon: Banknote },
   { id: 'VA BCA', label: 'Virtual Account', icon: Building2 },
 ];
 
+const MODAL_SHADOW_STYLE = { boxShadow: '0 22px 55px rgba(0, 0, 0, 0.55)' };
+
 function normalizePlate(plate) {
   return (plate || '').replace(/\s+/g, ' ').trim().toUpperCase();
 }
 
+const LEGACY_SEED_CUSTOMER_IDS = new Set(['CUST-101', 'CUST-102', 'CUST-103', 'CUST-104']);
+
 function loadCustomerHistory() {
   try {
     const raw = localStorage.getItem(CUSTOMER_HISTORY_KEY);
-    if (!raw) {
-      localStorage.setItem(CUSTOMER_HISTORY_KEY, JSON.stringify(SEED_CUSTOMERS));
-      return SEED_CUSTOMERS;
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEED_CUSTOMERS;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => !LEGACY_SEED_CUSTOMER_IDS.has(item?.id));
   } catch {
-    return SEED_CUSTOMERS;
+    return [];
   }
 }
 
@@ -213,14 +176,9 @@ function QrisVisualMatrix({ seedCode }) {
 export default function TransaksiKasir() {
   const user = (() => {
     try {
-      return (
-        JSON.parse(localStorage.getItem('user')) || {
-          name: 'Kasir Mandalika',
-          role: 'kasir',
-        }
-      );
+      return JSON.parse(localStorage.getItem('user')) || { name: 'Kasir', role: 'kasir' };
     } catch {
-      return { name: 'Kasir Mandalika', role: 'kasir' };
+      return { name: 'Kasir', role: 'kasir' };
     }
   })();
 
@@ -619,7 +577,7 @@ export default function TransaksiKasir() {
                     setSelectedHistoryBadge(null);
                     setActiveSuggestField('nama');
                   }}
-                  placeholder="Contoh: Pak Rahman"
+                  placeholder="Masukkan nama pelanggan"
                   className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F4F5F7] border border-[#260000]/15 rounded-lg font-medium text-[#260000] outline-none transition-all duration-150 focus:bg-white focus:border-[#8C0000]"
                 />
                 {renderSuggestionDropdown('nama')}
@@ -1105,12 +1063,15 @@ export default function TransaksiKasir() {
       {/* POP-OUT KONFIRMASI PEMBAYARAN */}
       {pendingConfirmation && (
         <div
-          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#260000]/65 p-4"
+          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="konfirmasi-pembayaran-title"
         >
-          <div className="animate-modal-panel bg-white w-full max-w-md rounded-xl border border-[#260000]/15 shadow-xl overflow-hidden">
+          <div
+            style={MODAL_SHADOW_STYLE}
+            className="animate-modal-panel w-full max-w-md rounded-3xl bg-[#260000] overflow-hidden outline-none"
+          >
             <div className="bg-[#260000] text-white px-5 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <AlertCircle size={20} className="text-[#FFE100] shrink-0" />
@@ -1133,7 +1094,7 @@ export default function TransaksiKasir() {
               </button>
             </div>
 
-            <div className="p-5 space-y-3 text-xs">
+            <div className="bg-white rounded-t-3xl p-5 space-y-3 text-xs">
               <div className="bg-[#F4F5F7] border border-[#260000]/12 p-3.5 rounded-lg space-y-1.5">
                 <div className="flex justify-between">
                   <span className="text-[#260000]/65">Pelanggan</span>
@@ -1215,13 +1176,16 @@ export default function TransaksiKasir() {
       {/* TAMPILAN SCAN QRIS UNTUK PELANGGAN (SELARAS BRANDING MANDALIKA MOTOR) */}
       {qrisModalData && (
         <div
-          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#260000]/65 p-4"
+          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="scan-qris-title"
         >
-          <div className="animate-modal-panel bg-white w-full max-w-md rounded-xl border border-[#8C0000]/25 shadow-xl overflow-hidden">
-            <div className="bg-[#8C0000] text-white px-5 py-4 flex items-center justify-between gap-3 border-b border-[#4A0000]">
+          <div
+            style={MODAL_SHADOW_STYLE}
+            className="animate-modal-panel w-full max-w-md rounded-3xl bg-[#8C0000] overflow-hidden outline-none"
+          >
+            <div className="bg-[#8C0000] text-white px-5 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-lg bg-[#FFE100] text-[#8C0000] flex items-center justify-center shrink-0">
                   <QrCode size={19} />
@@ -1246,7 +1210,7 @@ export default function TransaksiKasir() {
               </button>
             </div>
 
-            <div className="p-5 space-y-3.5">
+            <div className="bg-white rounded-t-3xl p-5 space-y-3.5">
               <div className="text-center space-y-1">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#FFE100] text-[#260000] text-[10px] font-extrabold tracking-wide">
                   <ShieldCheck size={12} className="text-[#8C0000]" />
@@ -1256,7 +1220,7 @@ export default function TransaksiKasir() {
                   MANDALIKA MOTOR BENGKEL
                 </h4>
                 <p className="text-[11px] text-[#260000]/60 font-semibold">
-                  NMID: ID1026048921740 · Nota {qrisModalData.nota}
+                  NMID: - · Nota {qrisModalData.nota}
                 </p>
               </div>
 
@@ -1318,12 +1282,15 @@ export default function TransaksiKasir() {
       {/* POP-OUT NOTIFIKASI PEMBAYARAN BERHASIL & STRUK */}
       {showSuccessPopup && receiptNota && (
         <div
-          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#260000]/65 p-4"
+          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="pembayaran-berhasil-title"
         >
-          <div className="animate-modal-panel bg-white w-full max-w-md rounded-xl border border-[#260000]/15 shadow-xl overflow-hidden">
+          <div
+            style={MODAL_SHADOW_STYLE}
+            className="animate-modal-panel w-full max-w-md rounded-3xl bg-[#8C0000] overflow-hidden outline-none"
+          >
             <div className="bg-[#8C0000] text-white px-5 py-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 size={22} className="text-[#FFE100] shrink-0" />
@@ -1346,7 +1313,7 @@ export default function TransaksiKasir() {
               </button>
             </div>
 
-            <div className="p-5 space-y-3 text-xs">
+            <div className="bg-white rounded-t-3xl p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between px-3.5 py-2 rounded-lg bg-[#F4F5F7] border border-[#260000]/12 text-[#260000] font-bold">
                 <span>Status Pembayaran</span>
                 <span className="px-2.5 py-0.5 rounded bg-[#FFE100] text-[#260000] text-[11px] font-extrabold">

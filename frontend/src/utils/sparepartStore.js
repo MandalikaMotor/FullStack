@@ -1,25 +1,14 @@
 const STORAGE_KEY = 'mandalika_spareparts_v2';
 
-const INITIAL_SPAREPARTS = [
-  { id: 'SP-001', kode: 'KMP-VRO', nama: 'Kampas rem depan Vario', kategori: 'Rem', harga: 65000, stok: 3, minStok: 20 },
-  { id: 'SP-002', kode: 'BSI-NGK', nama: 'Busi NGK CPR9EA', kategori: 'Kelistrikan', harga: 30000, stok: 5, minStok: 30 },
-  { id: 'SP-003', kode: 'FLT-UBT', nama: 'Filter udara Beat', kategori: 'Mesin', harga: 45000, stok: 2, minStok: 15 },
-  { id: 'SP-004', kode: 'OLI-MPX2', nama: 'Oli MPX2 0.8 L', kategori: 'Oli & Cairan', harga: 58000, stok: 6, minStok: 40 },
-  { id: 'SP-005', kode: 'RNT-SUP', nama: 'Rantai set Supra', kategori: 'Mesin', harga: 185000, stok: 8, minStok: 15 },
-  { id: 'SP-006', kode: 'AKI-GS12', nama: 'Aki GS 12V', kategori: 'Kelistrikan', harga: 320000, stok: 14, minStok: 10 },
-  { id: 'SP-007', kode: 'BAN-8090', nama: 'Ban luar 80/90-14', kategori: 'Ban & Roda', harga: 215000, stok: 18, minStok: 10 },
-  { id: 'SP-008', kode: 'KMP-KPL', nama: 'Kampas kopling', kategori: 'Mesin', harga: 95000, stok: 9, minStok: 20 },
-  { id: 'SP-009', kode: 'LMP-LED', nama: 'Lampu depan LED', kategori: 'Kelistrikan', harga: 75000, stok: 22, minStok: 15 },
-  { id: 'SP-010', kode: 'OLI-GRD', nama: 'Oli gardan', kategori: 'Oli & Cairan', harga: 20000, stok: 30, minStok: 20 },
-];
-
 export function getSpareparts() {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (!saved) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_SPAREPARTS));
-    return INITIAL_SPAREPARTS;
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
-  return JSON.parse(saved);
 }
 
 export function saveSpareparts(items) {

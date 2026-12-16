@@ -14,8 +14,11 @@ export default function ConfirmModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
-      <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border-0 outline-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div
+        style={{ boxShadow: '0 22px 55px rgba(0, 0, 0, 0.55)' }}
+        className="w-full max-w-md rounded-3xl bg-[#8C0000] overflow-hidden outline-none"
+      >
         {/* Header Merah Marun Mandalika */}
         <div className="bg-[#8C0000] text-white px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -38,7 +41,7 @@ export default function ConfirmModal({
         </div>
 
         {/* Isi Peringatan */}
-        <div className="p-5 sm:p-6 space-y-5">
+        <div className="bg-white rounded-t-3xl p-5 sm:p-6 space-y-5">
           <div className="space-y-2.5 text-xs sm:text-sm text-gray-600">
             <p>{message}</p>
             {itemName && (
@@ -63,7 +66,7 @@ export default function ConfirmModal({
             <button
               type="button"
               onClick={onConfirm}
-              className="px-5 py-2.5 rounded-full bg-[#8C0000] hover:bg-[#260000] text-[#FFE100] font-extrabold text-xs shadow-xs transition cursor-pointer outline-none focus:outline-none"
+              className="px-5 py-2.5 rounded-full bg-[#8C0000] hover:bg-[#260000] text-[#FFE100] font-extrabold text-xs transition cursor-pointer outline-none focus:outline-none"
             >
               {confirmLabel}
             </button>

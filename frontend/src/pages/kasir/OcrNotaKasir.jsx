@@ -18,12 +18,6 @@ import CustomSelect from '../../components/CustomSelect';
 
 const OCR_HISTORY_STORAGE_KEY = 'mandalika_ocr_transactions_v1';
 
-const MEKANIK_OPTIONS = [
-  'Dedi (Mekanik Senior)',
-  'Rafi (Mekanik Umum)',
-  'Budi (Spesialis Kelistrikan)',
-];
-
 const PAYMENT_OPTIONS = ['Tunai', 'QRIS', 'VA BCA', 'VA Mandiri'];
 
 // Parser teks mentah hasil OCR menjadi struktur data nota bengkel
@@ -38,7 +32,7 @@ function parseRawOcrText(rawText) {
   const pelangganLine = lines.find((l) => /pelanggan|nama/i.test(l));
   const pelanggan = pelangganLine
     ? pelangganLine.replace(/.*(pelanggan|nama)\s*[:=-]?\s*/i, '').trim()
-    : 'Pak Hendra';
+    : '';
 
   const extractedItems = [];
   lines.forEach((line, idx) => {
@@ -59,39 +53,14 @@ function parseRawOcrText(rawText) {
   });
 
   return {
-    notaAsli: notaMatch ? notaMatch[1].toUpperCase() : `MM-OLD-${Math.floor(100 + Math.random() * 900)}`,
+    notaAsli: notaMatch ? notaMatch[1].toUpperCase() : '',
     tanggalNota: new Date().toISOString().split('T')[0],
-    pelanggan: pelanggan || 'Pelanggan Umum',
-    motor: 'Honda Vario 125',
-    platNomor: platMatch ? platMatch[1].toUpperCase() : 'DR 4512 KL',
-    mekanik: MEKANIK_OPTIONS[0],
+    pelanggan,
+    motor: '',
+    platNomor: platMatch ? platMatch[1].toUpperCase() : '',
+    mekanik: '',
     metode: /qris/i.test(rawText) ? 'QRIS' : /va|transfer/i.test(rawText) ? 'VA BCA' : 'Tunai',
-    items:
-      extractedItems.length > 0
-        ? extractedItems
-        : [
-            {
-              id: `OCR-ITEM-${Date.now()}-1`,
-              type: 'servis',
-              nama: 'Servis Rutin + Setel Klep',
-              qty: 1,
-              harga: 85000,
-            },
-            {
-              id: `OCR-ITEM-${Date.now()}-2`,
-              type: 'part',
-              nama: 'Oli MPX2 0.8L',
-              qty: 1,
-              harga: 65000,
-            },
-            {
-              id: `OCR-ITEM-${Date.now()}-3`,
-              type: 'part',
-              nama: 'Kampas Rem Depan',
-              qty: 1,
-              harga: 80000,
-            },
-          ],
+    items: extractedItems,
   };
 }
 
@@ -100,12 +69,12 @@ export default function OcrNotaKasir() {
     try {
       return (
         JSON.parse(localStorage.getItem('user')) || {
-          name: 'Kasir Mandalika',
+          name: 'Kasir',
           role: 'kasir',
         }
       );
     } catch {
-      return { name: 'Kasir Mandalika', role: 'kasir' };
+      return { name: 'Kasir', role: 'kasir' };
     }
   })();
 
@@ -116,6 +85,7 @@ export default function OcrNotaKasir() {
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanDone, setScanDone] = useState(false);
+  const [ocrError, setOcrError] = useState('');
   const [rawOcrText, setRawOcrText] = useState('');
   const [showRawText, setShowRawText] = useState(false);
 
@@ -125,7 +95,7 @@ export default function OcrNotaKasir() {
   const [pelanggan, setPelanggan] = useState('');
   const [motor, setMotor] = useState('');
   const [platNomor, setPlatNomor] = useState('');
-  const [mekanik, setMekanik] = useState(MEKANIK_OPTIONS[0]);
+  const [mekanik, setMekanik] = useState('');
   const [metode, setMetode] = useState('Tunai');
   const [items, setItems] = useState([]);
 
@@ -150,6 +120,7 @@ export default function OcrNotaKasir() {
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setScanDone(false);
+    setOcrError('');
     setSaveBanner(null);
   };
 
@@ -163,37 +134,19 @@ export default function OcrNotaKasir() {
     if (!previewUrl) return;
     setIsScanning(true);
     setScanProgress(15);
+    setOcrError('');
     setSaveBanner(null);
 
+    const progressTimer = setInterval(() => {
+      setScanProgress((prev) => (prev < 88 ? prev + 12 : prev));
+    }, 220);
+
     try {
-      let detectedText = '';
-
-      // Cek jika tesseract.js tersedia di proyek; jika tidak, jalankan fallback cerdas
-      const progressTimer = setInterval(() => {
-        setScanProgress((prev) => (prev < 88 ? prev + 12 : prev));
-      }, 220);
-
-      try {
-        const tesseractModule = await import(/* @vite-ignore */ 'tesseract.js');
-        const worker = await tesseractModule.createWorker('ind+eng');
-        const result = await worker.recognize(previewUrl);
-        detectedText = result?.data?.text || '';
-        await worker.terminate();
-      } catch {
-        // Fallback simulasi pembacaan OCR nota bengkel saat tesseract.js belum terinstal
-        await new Promise((resolve) => setTimeout(resolve, 1300));
-        detectedText = [
-          'MANDALIKA MOTOR BENGKEL',
-          `No. Nota: MM-1109-${Math.floor(100 + Math.random() * 899)}`,
-          'Pelanggan: Pak Hendra Wijaya',
-          'Kendaraan: Honda Vario 125 / DR 4512 KL',
-          'Servis Rutin + Setel Klep Rp 85.000',
-          'Oli MPX2 0.8L Rp 65.000',
-          'Kampas Rem Depan Rp 80.000',
-          'Metode: Tunai',
-          'Total: Rp 230.000',
-        ].join('\n');
-      }
+      const tesseractModule = await import(/* @vite-ignore */ 'tesseract.js');
+      const worker = await tesseractModule.createWorker('ind+eng');
+      const result = await worker.recognize(previewUrl);
+      const detectedText = result?.data?.text || '';
+      await worker.terminate();
 
       clearInterval(progressTimer);
       setScanProgress(100);
@@ -209,6 +162,10 @@ export default function OcrNotaKasir() {
       setMetode(parsed.metode);
       setItems(parsed.items);
       setScanDone(true);
+    } catch {
+      clearInterval(progressTimer);
+      setScanProgress(0);
+      setOcrError('Gagal memproses OCR pada foto nota. Pastikan gambar jelas atau isi form secara manual.');
     } finally {
       setIsScanning(false);
     }
@@ -344,6 +301,23 @@ export default function OcrNotaKasir() {
             type="button"
             onClick={() => setSaveBanner(null)}
             className="px-3.5 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-xs font-bold cursor-pointer self-end sm:self-auto"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Notifikasi Error OCR */}
+      {ocrError && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertCircle size={20} className="text-red-600 shrink-0 mt-0.5" />
+            <p className="text-xs sm:text-sm font-bold text-red-800">{ocrError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOcrError('')}
+            className="px-3 py-1 rounded-full bg-white border border-red-200 text-red-700 text-xs font-bold cursor-pointer shrink-0"
           >
             Tutup
           </button>
@@ -584,10 +558,12 @@ export default function OcrNotaKasir() {
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Mekanik yang Menangani
                   </label>
-                  <CustomSelect
+                  <input
+                    type="text"
                     value={mekanik}
-                    onChange={setMekanik}
-                    options={MEKANIK_OPTIONS}
+                    onChange={(e) => setMekanik(e.target.value)}
+                    placeholder="Nama mekanik (opsional)"
+                    className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-[#FBF8F8] rounded-xl font-semibold text-[#260000] outline-none focus:ring-2 focus:ring-[#8C0000]/25"
                   />
                 </div>
               </div>

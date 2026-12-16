@@ -25,12 +25,12 @@ import KelolaAkunKasir from './pages/owner/KelolaAkunKasir';
 import DeteksiAnomali from './pages/owner/DeteksiAnomali';
 import Pengaturan from './pages/owner/Pengaturan';
 
-const ANOMALY_STORAGE_KEY = 'mandalika_owner_anomalies_v2';
+const ANOMALY_STORAGE_KEY = 'mandalika_owner_anomalies_v3';
 
 function getPendingAnomalyCount() {
   try {
     const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
-    if (!raw) return 5;
+    if (!raw) return 0;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return 0;
     return parsed.filter((item) => item.status === 'Belum Ditinjau').length;

@@ -21,33 +21,6 @@ const STORAGE_KEY = 'mandalika_kasir_accounts_v1';
 
 const STATUS_OPTIONS = ['Aktif', 'Nonaktif'];
 
-const INITIAL_KASIR = [
-  {
-    id: 'KSR-001',
-    nama: 'Bocil Kematian',
-    username: 'kasir1',
-    status: 'Aktif',
-    transaksiHariIni: 23,
-    terakhirLogin: 'Hari ini, 07.55 WIB',
-  },
-  {
-    id: 'KSR-002',
-    nama: 'Rina Marlina',
-    username: 'rina.kasir',
-    status: 'Aktif',
-    transaksiHariIni: 0,
-    terakhirLogin: 'Kemarin, 21.04 WIB',
-  },
-  {
-    id: 'KSR-003',
-    nama: 'Dimas Pratama',
-    username: 'dimas.pratama',
-    status: 'Nonaktif',
-    transaksiHariIni: 0,
-    terakhirLogin: '10 Nov 2026',
-  },
-];
-
 function generateTempPassword() {
   const randomDigits = Math.floor(100000 + Math.random() * 900000);
   return `MM-${randomDigits}`;
@@ -72,12 +45,16 @@ export default function KelolaAkunKasir() {
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_KASIR));
-      setAccounts(INITIAL_KASIR);
-    } else {
-      setAccounts(JSON.parse(saved));
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setAccounts(Array.isArray(parsed) ? parsed : []);
+      } else {
+        setAccounts([]);
+      }
+    } catch {
+      setAccounts([]);
     }
   }, []);
 
@@ -349,77 +326,85 @@ export default function KelolaAkunKasir() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredAccounts.map((acc) => {
-                const isActive = acc.status === 'Aktif';
+              {filteredAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-xs text-gray-400 font-semibold">
+                    Belum ada akun kasir terdaftar.
+                  </td>
+                </tr>
+              ) : (
+                filteredAccounts.map((acc) => {
+                  const isActive = acc.status === 'Aktif';
 
-                return (
-                  <tr key={acc.id} className="hover:bg-gray-50/80 transition">
-                    <td className="py-3.5 pr-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-[#8C0000] text-[#FFE100] font-black text-xs flex items-center justify-center shrink-0">
-                          {acc.nama.charAt(0).toUpperCase()}
+                  return (
+                    <tr key={acc.id} className="hover:bg-gray-50/80 transition">
+                      <td className="py-3.5 pr-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full bg-[#8C0000] text-[#FFE100] font-black text-xs flex items-center justify-center shrink-0">
+                            {acc.nama.charAt(0).toUpperCase()}
+                          </div>
+                          <div>
+                            <p className="font-extrabold text-[#260000]">{acc.nama}</p>
+                            <p className="text-[11px] font-semibold text-gray-400">{acc.id}</p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-extrabold text-[#260000]">{acc.nama}</p>
-                          <p className="text-[11px] font-semibold text-gray-400">{acc.id}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-3 font-mono text-xs font-bold text-gray-700">
-                      @{acc.username}
-                    </td>
-                    <td className="py-3.5 px-3 text-xs text-gray-500">
-                      <p>{acc.terakhirLogin}</p>
-                      <p className="text-[11px] text-[#8C0000] font-semibold">
-                        {acc.transaksiHariIni} nota hari ini
-                      </p>
-                    </td>
-                    <td className="py-3.5 px-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStatus(acc.id)}
-                        title="Klik untuk mengubah status aktif/nonaktif"
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer outline-none ${
-                          isActive
-                            ? 'bg-green-100 text-green-700 hover:bg-green-200'
-                            : 'bg-red-100 text-red-700 hover:bg-red-200'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            isActive ? 'bg-green-600' : 'bg-red-600'
+                      </td>
+                      <td className="py-3.5 px-3 font-mono text-xs font-bold text-gray-700">
+                        @{acc.username}
+                      </td>
+                      <td className="py-3.5 px-3 text-xs text-gray-500">
+                        <p>{acc.terakhirLogin}</p>
+                        <p className="text-[11px] text-[#8C0000] font-semibold">
+                          {acc.transaksiHariIni} nota hari ini
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(acc.id)}
+                          title="Klik untuk mengubah status aktif/nonaktif"
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer outline-none ${
+                            isActive
+                              ? 'bg-green-100 text-green-700 hover:bg-green-200'
+                              : 'bg-red-100 text-red-700 hover:bg-red-200'
                           }`}
-                        />
-                        {acc.status}
-                      </button>
-                    </td>
-                    <td className="py-3.5 pl-3 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingAccount({ ...acc });
-                            setTempPassword('');
-                            setCopied(false);
-                          }}
-                          title="Edit profil & reset password kasir"
-                          className="w-8 h-8 rounded-full bg-gray-100 hover:bg-[#260000] text-gray-700 hover:text-white inline-flex items-center justify-center transition cursor-pointer outline-none"
                         >
-                          <Pencil size={14} />
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isActive ? 'bg-green-600' : 'bg-red-600'
+                            }`}
+                          />
+                          {acc.status}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(acc)}
-                          title="Hapus akun kasir"
-                          className="w-8 h-8 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition cursor-pointer outline-none"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                      </td>
+                      <td className="py-3.5 pl-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAccount({ ...acc });
+                              setTempPassword('');
+                              setCopied(false);
+                            }}
+                            title="Edit profil & reset password kasir"
+                            className="w-8 h-8 rounded-full bg-gray-100 hover:bg-[#260000] text-gray-700 hover:text-white inline-flex items-center justify-center transition cursor-pointer outline-none"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(acc)}
+                            title="Hapus akun kasir"
+                            className="w-8 h-8 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition cursor-pointer outline-none"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

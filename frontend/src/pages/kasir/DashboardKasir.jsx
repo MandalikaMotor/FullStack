@@ -14,66 +14,10 @@ import { ArrowRight, AlertTriangle } from 'lucide-react';
 import { getSpareparts } from '../../utils/sparepartStore';
 import { formatRupiah } from '../../utils/formatRupiah';
 
-const HOURLY_DATA = [
-  { jam: '08.00', omzet: 350000 },
-  { jam: '09.00', omzet: 550000 },
-  { jam: '10.00', omzet: 820000 },
-  { jam: '11.00', omzet: 1100000 },
-  { jam: '12.00', omzet: 450000 },
-  { jam: '13.00', omzet: 700000 },
-  { jam: '14.00', omzet: 950000 },
-  { jam: '15.00', omzet: 400000 },
-];
-
-const PAYMENT_SUMMARY = [
-  { metode: 'QRIS', jumlahTrx: 12, nominal: 2535000, color: 'bg-[#8C0000]' },
-  { metode: 'Tunai', jumlahTrx: 7, nominal: 1510000, color: 'bg-[#FFE100]' },
-  { metode: 'Virtual Account', jumlahTrx: 4, nominal: 830000, color: 'bg-[#260000]' },
-];
-
-const RECENT_TRANSACTIONS = [
-  {
-    nota: 'MM-1112-007',
-    pelanggan: 'Pak Rahman · Vario 125',
-    metode: 'QRIS',
-    total: 230000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-006',
-    pelanggan: 'Bu Sari · Honda Beat',
-    metode: 'QRIS',
-    total: 185000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-005',
-    pelanggan: 'Pak Joko · Yamaha NMAX',
-    metode: 'Tunai',
-    total: 342000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-004',
-    pelanggan: 'Dewi · Vario 125',
-    metode: 'VA BCA',
-    total: 95000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-003',
-    pelanggan: 'Lalu Ahmad · Supra X',
-    metode: 'QRIS',
-    total: 1250000,
-    status: 'Lunas',
-  },
-  {
-    nota: 'MM-1112-001',
-    pelanggan: 'Ibu Ratna · Mio M3',
-    metode: 'VA BNI',
-    total: 275000,
-    status: 'Lunas',
-  },
+const PAYMENT_META = [
+  { key: 'QRIS', label: 'Pembayaran QRIS', metode: 'QRIS', color: 'bg-[#8C0000]' },
+  { key: 'Tunai', label: 'Pembayaran Tunai', metode: 'Tunai', color: 'bg-[#FFE100]' },
+  { key: 'VA', label: 'Virtual Account', metode: 'Virtual Account', color: 'bg-[#260000]' },
 ];
 
 function ExactOmzetTooltip({ active, payload }) {
@@ -91,10 +35,19 @@ export default function DashboardKasir() {
   const [activeCard, setActiveCard] = useState('pendapatan');
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [lowStockItems, setLowStockItems] = useState([]);
+  const [hourlyData] = useState([]);
+  const [paymentSummary] = useState([]);
+  const [recentTransactions] = useState([]);
+  const [todayRevenue] = useState(0);
+  const [todayTransactionCount] = useState(0);
 
   const loadLowStock = () => {
     const all = getSpareparts() || [];
-    setLowStockItems(all.filter((item) => item.stok < item.minStok));
+    setLowStockItems(
+      all.filter(
+        (item) => (Number(item.stok) || 0) <= Math.max(1, Number(item.minStok) || 1)
+      )
+    );
   };
 
   useEffect(() => {
@@ -104,21 +57,34 @@ export default function DashboardKasir() {
   }, []);
 
   const hasLowStock = lowStockItems.length > 0;
-  const totalNominalMetode = PAYMENT_SUMMARY.reduce((s, m) => s + m.nominal, 0);
+  const totalNominalMetode = paymentSummary.reduce((s, m) => s + (Number(m.nominal) || 0), 0);
+
+  const getMethodSummary = (key, metodeName) => {
+    const found = paymentSummary.find(
+      (item) => item.metode === metodeName || item.key === key
+    );
+    return {
+      jumlahTrx: Number(found?.jumlahTrx) || 0,
+      nominal: Number(found?.nominal) || 0,
+    };
+  };
 
   const kpiCards = [
     {
       id: 'pendapatan',
       title: 'Pendapatan Hari Ini',
-      value: formatRupiah(4875000),
-      subtitle: '+12% dari kemarin',
+      value: formatRupiah(todayRevenue),
+      subtitle: todayTransactionCount > 0 ? 'Rekap shift hari ini' : 'Belum ada transaksi hari ini',
       isAlert: false,
     },
     {
       id: 'transaksi',
       title: 'Total Transaksi',
-      value: '23 Nota',
-      subtitle: 'Semua transaksi selesai & lunas',
+      value: `${todayTransactionCount} Nota`,
+      subtitle:
+        todayTransactionCount > 0
+          ? 'Semua transaksi tercatat'
+          : 'Belum ada nota tercatat',
       isAlert: false,
     },
     {
@@ -130,23 +96,23 @@ export default function DashboardKasir() {
     },
   ];
 
-  const displayedTransactions = RECENT_TRANSACTIONS.filter((t) => {
+  const displayedTransactions = recentTransactions.filter((t) => {
     if (methodFilter === 'Semua') return true;
-    if (methodFilter === 'VA') return t.metode.startsWith('VA');
+    if (methodFilter === 'VA') return (t.metode || '').startsWith('VA');
     return t.metode === methodFilter;
   });
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-extrabold text-[#260000]">Main Dashboard</h2>
-        <p className="text-xs text-[#260000]/65 mt-0.5">
+    <div className="space-y-5 min-w-0">
+      <div className="min-w-0">
+        <h2 className="text-xl font-extrabold text-[#260000] break-words">Main Dashboard</h2>
+        <p className="text-xs text-[#260000]/65 mt-0.5 break-words">
           Klik salah satu kartu ringkasan di bawah untuk melihat rincian detailnya
         </p>
       </div>
 
       {/* BARIS 1: 3 KARTU KPI INTERAKTIF */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 min-w-0">
         {kpiCards.map((card) => {
           const isSelected = activeCard === card.id;
 
@@ -158,7 +124,7 @@ export default function DashboardKasir() {
                 setActiveCard(card.id);
                 if (card.id === 'transaksi') setMethodFilter('Semua');
               }}
-              className={`relative text-left p-5 rounded-xl transition-all duration-150 cursor-pointer border outline-none ${
+              className={`relative min-w-0 overflow-hidden text-left p-4 sm:p-5 rounded-xl transition-all duration-150 cursor-pointer border outline-none ${
                 isSelected
                   ? 'bg-[#8C0000] text-white border-[#8C0000] shadow-xs'
                   : card.isAlert
@@ -182,7 +148,7 @@ export default function DashboardKasir() {
               )}
 
               <p
-                className={`text-xs font-bold ${
+                className={`text-xs font-bold break-words ${
                   isSelected
                     ? 'text-white/85'
                     : card.isAlert
@@ -194,7 +160,7 @@ export default function DashboardKasir() {
               </p>
 
               <p
-                className={`text-2xl font-extrabold mt-2 tabular-nums ${
+                className={`text-lg sm:text-2xl font-extrabold mt-2 tabular-nums break-words ${
                   isSelected
                     ? 'text-[#FFE100]'
                     : card.isAlert
@@ -206,7 +172,7 @@ export default function DashboardKasir() {
               </p>
 
               <p
-                className={`text-[11px] mt-1 font-bold ${
+                className={`text-[11px] mt-1 font-bold break-words ${
                   card.isAlert ? 'animate-pulse' : ''
                 } ${
                   isSelected
@@ -225,72 +191,84 @@ export default function DashboardKasir() {
 
       {/* KONTEN KHUSUS TAB: PENDAPATAN HARI INI */}
       {activeCard === 'pendapatan' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-[#260000] text-sm">Pendapatan per Jam</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
+          <div className="lg:col-span-7 min-w-0 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-bold text-[#260000] text-sm truncate">Pendapatan per Jam</h3>
                 <p className="text-[11px] text-[#260000]/60">Dalam rupiah</p>
               </div>
-              <span className="px-2.5 py-1 rounded-md bg-[#FFE100]/30 text-[#8C0000] text-xs font-bold">
+              <span className="px-2.5 py-1 rounded-md bg-[#FFE100]/30 text-[#8C0000] text-xs font-bold shrink-0">
                 Hari ini
               </span>
             </div>
 
             <div className="p-5 h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={HOURLY_DATA}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
-                  <XAxis dataKey="jam" tick={{ fontSize: 12, fill: '#260000' }} />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: '#260000' }}
-                    tickFormatter={(v) => `${(v / 1000000).toFixed(1)}jt`}
-                  />
-                  <Tooltip
-                    content={<ExactOmzetTooltip />}
-                    cursor={{ fill: '#8C0000', fillOpacity: 0.06, radius: 6 }}
-                  />
-                  <Bar dataKey="omzet" radius={[6, 6, 0, 0]}>
-                    {HOURLY_DATA.map((_, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={idx === HOURLY_DATA.length - 1 ? '#FFE100' : '#8C0000'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {hourlyData.length === 0 ? (
+                <div className="h-full rounded-lg bg-[#F4F5F7] border border-dashed border-[#260000]/15 flex items-center justify-center text-xs text-[#260000]/55 font-semibold">
+                  Belum ada data pendapatan per jam hari ini.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={hourlyData}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ececec" />
+                    <XAxis dataKey="jam" tick={{ fontSize: 12, fill: '#260000' }} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#260000' }}
+                      tickFormatter={(v) => `${(v / 1000000).toFixed(1)}jt`}
+                    />
+                    <Tooltip
+                      content={<ExactOmzetTooltip />}
+                      cursor={{ fill: '#8C0000', fillOpacity: 0.06, radius: 6 }}
+                    />
+                    <Bar dataKey="omzet" radius={[6, 6, 0, 0]}>
+                      {hourlyData.map((_, idx) => (
+                        <Cell
+                          key={idx}
+                          fill={idx === hourlyData.length - 1 ? '#FFE100' : '#8C0000'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
-          <div className="lg:col-span-5 bg-white rounded-xl border border-[#260000]/12 shadow-2xs flex flex-col justify-between overflow-hidden">
+          <div className="lg:col-span-5 min-w-0 bg-white rounded-xl border border-[#260000]/12 shadow-2xs flex flex-col justify-between overflow-hidden">
             <div>
               <div className="px-5 py-3.5 border-b border-[#260000]/10">
                 <h3 className="font-bold text-[#260000] text-sm">Metode Pembayaran</h3>
                 <p className="text-[11px] text-[#260000]/60 mt-0.5">
-                  Rincian nominal &amp; jumlah dari 23 transaksi lunas
+                  Rincian nominal &amp; jumlah dari {todayTransactionCount} transaksi lunas
                 </p>
               </div>
 
               <div className="p-5 space-y-4">
-                {PAYMENT_SUMMARY.map((item) => {
-                  const widthPct = Math.round((item.nominal / totalNominalMetode) * 100);
+                {PAYMENT_META.map((meta) => {
+                  const summary = getMethodSummary(meta.key, meta.metode);
+                  const widthPct =
+                    totalNominalMetode > 0
+                      ? Math.round((summary.nominal / totalNominalMetode) * 100)
+                      : 0;
                   return (
-                    <div key={item.metode} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs sm:text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className={`w-2.5 h-2.5 rounded-full ${item.color}`} />
-                          <span className="font-bold text-[#260000]">{item.metode}</span>
-                          <span className="text-xs text-[#260000]/60">({item.jumlahTrx} trx)</span>
+                    <div key={meta.metode} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.color}`} />
+                          <span className="font-bold text-[#260000] truncate">{meta.metode}</span>
+                          <span className="text-xs text-[#260000]/60 shrink-0">
+                            ({summary.jumlahTrx} trx)
+                          </span>
                         </div>
-                        <span className="font-extrabold text-[#8C0000] tabular-nums">
-                          {formatRupiah(item.nominal)}
+                        <span className="font-extrabold text-[#8C0000] tabular-nums shrink-0">
+                          {formatRupiah(summary.nominal)}
                         </span>
                       </div>
                       <div className="w-full h-2 bg-[#F4F5F7] rounded-full overflow-hidden">
                         <div
                           style={{ width: `${widthPct}%` }}
-                          className={`h-full rounded-full ${item.color}`}
+                          className={`h-full rounded-full ${meta.color}`}
                         />
                       </div>
                     </div>
@@ -299,9 +277,9 @@ export default function DashboardKasir() {
               </div>
             </div>
 
-            <div className="px-5 py-3.5 bg-[#F4F5F7] border-t border-[#260000]/10 flex items-center justify-between text-xs sm:text-sm">
+            <div className="px-5 py-3.5 bg-[#F4F5F7] border-t border-[#260000]/10 flex items-center justify-between gap-2 text-xs sm:text-sm">
               <span className="text-[#260000]/70 font-semibold">Total Masuk Terverifikasi</span>
-              <span className="font-extrabold text-[#260000] tabular-nums">
+              <span className="font-extrabold text-[#260000] tabular-nums shrink-0">
                 {formatRupiah(totalNominalMetode)}
               </span>
             </div>
@@ -311,45 +289,60 @@ export default function DashboardKasir() {
 
       {/* KONTEN KHUSUS TAB: TOTAL TRANSAKSI */}
       {activeCard === 'transaksi' && (
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#260000]/10">
               <h3 className="font-bold text-[#260000] text-sm">
-                Rekap Transaksi Selesai Hari Ini (23 Nota)
+                Rekap Transaksi Selesai Hari Ini ({todayTransactionCount} Nota)
               </h3>
               <p className="text-[11px] text-[#260000]/60">
                 Seluruh nota tercatat setelah layanan servis &amp; suku cadang selesai dibayar
               </p>
             </div>
 
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-4 rounded-lg bg-[#8C0000] text-white">
-                <p className="text-xs font-bold text-white/85">Pembayaran QRIS</p>
-                <p className="text-xl font-extrabold text-[#FFE100] mt-1 tabular-nums">12 Nota</p>
-                <p className="text-[11px] text-white/85 mt-0.5 tabular-nums">
-                  {formatRupiah(2535000)}
-                </p>
-              </div>
-              <div className="p-4 rounded-lg bg-[#F4F5F7] border border-[#260000]/12">
-                <p className="text-xs font-bold text-[#260000]">Pembayaran Tunai</p>
-                <p className="text-xl font-extrabold text-[#8C0000] mt-1 tabular-nums">7 Nota</p>
-                <p className="text-[11px] text-[#260000]/65 mt-0.5 tabular-nums">
-                  {formatRupiah(1510000)}
-                </p>
-              </div>
-              <div className="p-4 rounded-lg bg-[#F4F5F7] border border-[#260000]/12">
-                <p className="text-xs font-bold text-[#260000]">Virtual Account</p>
-                <p className="text-xl font-extrabold text-[#8C0000] mt-1 tabular-nums">4 Nota</p>
-                <p className="text-[11px] text-[#260000]/65 mt-0.5 tabular-nums">
-                  {formatRupiah(830000)}
-                </p>
-              </div>
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
+              {PAYMENT_META.map((meta, idx) => {
+                const summary = getMethodSummary(meta.key, meta.metode);
+                const isPrimary = idx === 0;
+                return (
+                  <div
+                    key={meta.key}
+                    className={`p-4 rounded-lg min-w-0 ${
+                      isPrimary
+                        ? 'bg-[#8C0000] text-white'
+                        : 'bg-[#F4F5F7] border border-[#260000]/12'
+                    }`}
+                  >
+                    <p
+                      className={`text-xs font-bold ${
+                        isPrimary ? 'text-white/85' : 'text-[#260000]'
+                      }`}
+                    >
+                      {meta.label}
+                    </p>
+                    <p
+                      className={`text-xl font-extrabold mt-1 tabular-nums ${
+                        isPrimary ? 'text-[#FFE100]' : 'text-[#8C0000]'
+                      }`}
+                    >
+                      {summary.jumlahTrx} Nota
+                    </p>
+                    <p
+                      className={`text-[11px] mt-0.5 tabular-nums ${
+                        isPrimary ? 'text-white/85' : 'text-[#260000]/65'
+                      }`}
+                    >
+                      {formatRupiah(summary.nominal)}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+          <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden min-w-0">
             <div className="px-5 py-3.5 border-b border-[#260000]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
                 <h3 className="font-bold text-[#260000] text-sm">Transaksi Terbaru</h3>
                 <div className="flex flex-wrap gap-1.5">
                   {['Semua', 'QRIS', 'Tunai', 'VA'].map((m) => (
@@ -371,55 +364,94 @@ export default function DashboardKasir() {
 
               <Link
                 to="/riwayat"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#8C0000] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#8C0000] hover:underline shrink-0"
               >
                 Lihat semua <ArrowRight size={14} />
               </Link>
             </div>
 
-            <div className="p-5 overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                <thead>
-                  <tr className="text-[11px] font-bold uppercase border-b border-[#260000]/10">
-                    <th className="py-2.5 pr-2">No. Nota</th>
-                    <th className="py-2.5 px-2">Pelanggan</th>
-                    <th className="py-2.5 px-2">Metode</th>
-                    <th className="py-2.5 px-2">Total</th>
-                    <th className="py-2.5 pl-2 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#260000]/10">
+            {displayedTransactions.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#260000]/55 font-semibold">
+                Belum ada transaksi tercatat.
+              </div>
+            ) : (
+              <>
+                {/* Tampilan Kartu Ringkas di Mobile (< md) */}
+                <div className="md:hidden p-4 space-y-2.5">
                   {displayedTransactions.map((trx) => (
-                    <tr key={trx.nota}>
-                      <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
-                        {trx.nota}
-                      </td>
-                      <td className="py-3 px-2 font-semibold text-[#260000]">{trx.pelanggan}</td>
-                      <td className="py-3 px-2 text-xs text-[#260000]/65">{trx.metode}</td>
-                      <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap tabular-nums">
-                        {formatRupiah(trx.total)}
-                      </td>
-                      <td className="py-3 pl-2 text-right">
-                        <span className="inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#FFE100]/35 text-[#260000]">
+                    <div
+                      key={trx.nota}
+                      className="rounded-xl border border-[#260000]/10 p-3 space-y-2 bg-[#FBF8F8]/50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#8C0000] break-all">
+                          {trx.nota}
+                        </span>
+                        <span className="inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#FFE100]/35 text-[#260000] shrink-0">
                           {trx.status}
                         </span>
-                      </td>
-                    </tr>
+                      </div>
+
+                      <p className="text-xs font-semibold text-[#260000] break-words">
+                        {trx.pelanggan}
+                      </p>
+
+                      <div className="flex items-center justify-between pt-1.5 border-t border-[#260000]/10 text-xs">
+                        <span className="text-[#260000]/65">{trx.metode}</span>
+                        <span className="font-extrabold text-[#260000] tabular-nums">
+                          {formatRupiah(trx.total)}
+                        </span>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </div>
+
+                {/* Tampilan Tabel di Tablet & Desktop (>= md) */}
+                <div className="hidden md:block p-5 overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                      <tr className="text-[11px] font-bold uppercase border-b border-[#260000]/10">
+                        <th className="py-2.5 pr-2">No. Nota</th>
+                        <th className="py-2.5 px-2">Pelanggan</th>
+                        <th className="py-2.5 px-2">Metode</th>
+                        <th className="py-2.5 px-2">Total</th>
+                        <th className="py-2.5 pl-2 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#260000]/10">
+                      {displayedTransactions.map((trx) => (
+                        <tr key={trx.nota}>
+                          <td className="py-3 pr-2 font-bold text-[#8C0000] whitespace-nowrap">
+                            {trx.nota}
+                          </td>
+                          <td className="py-3 px-2 font-semibold text-[#260000]">{trx.pelanggan}</td>
+                          <td className="py-3 px-2 text-xs text-[#260000]/65">{trx.metode}</td>
+                          <td className="py-3 px-2 font-extrabold text-[#260000] whitespace-nowrap tabular-nums">
+                            {formatRupiah(trx.total)}
+                          </td>
+                          <td className="py-3 pl-2 text-right">
+                            <span className="inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#FFE100]/35 text-[#260000]">
+                              {trx.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
       {/* KONTEN KHUSUS TAB: STOK MENIPIS */}
       {activeCard === 'stok' && (
-        <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden">
+        <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden min-w-0">
           <div className="px-5 py-3.5 border-b border-[#260000]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <AlertTriangle size={18} className="text-[#8C0000] shrink-0" />
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-bold text-[#260000] text-sm">
                   Stok Suku Cadang Menipis ({lowStockItems.length} Item)
                 </h3>
@@ -431,7 +463,7 @@ export default function DashboardKasir() {
 
             <Link
               to="/stok"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#8C0000] hover:bg-[#4A0000] text-white text-xs font-bold transition self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#8C0000] hover:bg-[#4A0000] text-white text-xs font-bold transition self-start sm:self-auto shrink-0"
             >
               <span>Lihat Stok Gudang</span>
               <ArrowRight size={14} />
@@ -455,19 +487,21 @@ export default function DashboardKasir() {
                   return (
                     <div
                       key={item.id}
-                      className="p-4 rounded-lg bg-[#FFE100]/15 border border-[#8C0000]/30 space-y-2.5"
+                      className="p-4 rounded-lg bg-[#FFE100]/15 border border-[#8C0000]/30 space-y-2.5 min-w-0"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5">
+                        <div className="flex items-start gap-2.5 min-w-0">
                           <span className="mt-1.5 flex h-2.5 w-2.5 shrink-0">
                             <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-[#8C0000] opacity-75" />
                             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#8C0000]" />
                           </span>
-                          <div>
+                          <div className="min-w-0">
                             <span className="text-[10px] font-bold uppercase text-[#8C0000]">
                               {item.kategori}
                             </span>
-                            <p className="font-bold text-sm text-[#260000]">{item.nama}</p>
+                            <p className="font-bold text-sm text-[#260000] break-words">
+                              {item.nama}
+                            </p>
                           </div>
                         </div>
                         <span className="px-2.5 py-0.5 rounded-md bg-[#FFE100] text-[#260000] font-extrabold text-xs shrink-0 tabular-nums animate-pulse">
@@ -476,11 +510,11 @@ export default function DashboardKasir() {
                       </div>
 
                       <div className="space-y-1">
-                        <div className="flex justify-between text-xs">
+                        <div className="flex justify-between text-xs gap-2">
                           <span className="text-[#260000]/65">
                             Batas minimum: {item.minStok} pcs
                           </span>
-                          <span className="font-extrabold text-[#8C0000] tabular-nums">
+                          <span className="font-extrabold text-[#8C0000] tabular-nums shrink-0">
                             Sisa {item.stok} pcs
                           </span>
                         </div>
