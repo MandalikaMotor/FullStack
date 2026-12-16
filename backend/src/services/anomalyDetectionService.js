@@ -77,10 +77,14 @@ function buildAnomalyPayload(transaction, items, receivedAmount) {
     no_nota: transaction.invoice_number,
     jam,
     metode_bayar: paymentMethods[transaction.payment_method],
-    total,
-    expected_amount: total,
-    received_amount: received,
-    items: aiItems
+    total: items.reduce(
+  (sum, item) =>
+    sum + Number(item.quantity) * Number(item.unit_price),
+  0
+),
+expected_amount: total,
+received_amount: received,
+items: aiItems
   };
 }
 

@@ -41,16 +41,25 @@ async function processTransactionAnomaly(transactionId) {
        LEFT JOIN app.services s
          ON s.id = ti.service_id
        WHERE ti.transaction_id = $1
-       ORDER BY ti.id`,
+  AND ti.item_type = 'spare_part'
+ORDER BY ti.id`,
       [transactionId]
     );
 
-    if (
-      items.length === 0 ||
-      items.some(item =>
-        !item.kode_part || item.harga_jual == null
-      )
-    ) {
+    if (items.length === 0) {
+  console.log(
+    '[Anomaly] Transaksi tanpa sparepart, analisis dilewati:',
+    transactionId
+  );
+
+  return null;
+}
+
+if (
+  items.some(item =>
+    !item.kode_part || item.harga_jual == null
+  )
+) {
       console.warn(
         '[Anomaly] Transaksi memiliki item tanpa referensi katalog:',
         transactionId
