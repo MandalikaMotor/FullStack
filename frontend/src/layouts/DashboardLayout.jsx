@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, LogOut, ChevronLeft, ChevronRight, CheckCircle2, Clock } from 'lucide-react';
-import { getSpareparts } from '../utils/sparepartStore';
+import { getSpareparts } from '../services/sparepartService';
 
 
 export default function DashboardLayout({ roleLabel, menus }) {
@@ -34,14 +34,41 @@ export default function DashboardLayout({ roleLabel, menus }) {
   const usernameInitial = displayName.trim().charAt(0).toUpperCase() || 'K';
   const isOwner = user.role === 'owner';
 
-  useEffect(() => {
-    const syncLowStock = () => {
-      const items = getSpareparts();
-      setLowStockCount(items.filter((i) => i.stok < i.minStok).length);
+    useEffect(() => {
+    let active = true;
+    let requestId = 0;
+
+    const syncLowStock = async () => {
+      const currentRequest = ++requestId;
+
+      try {
+        const items = await getSpareparts();
+
+        if (active && currentRequest === requestId) {
+          setLowStockCount(
+            items.filter(
+              (i) => Number(i.stok) < Number(i.minStok)
+            ).length
+          );
+        }
+      } catch (error) {
+        console.warn('Gagal memuat notifikasi stok:', error);
+      }
     };
+
     syncLowStock();
+
+    const timer = setInterval(syncLowStock, 15000);
+
     window.addEventListener('spareparts-updated', syncLowStock);
-    return () => window.removeEventListener('spareparts-updated', syncLowStock);
+    window.addEventListener('focus', syncLowStock);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('spareparts-updated', syncLowStock);
+      window.removeEventListener('focus', syncLowStock);
+    };
   }, []);
 
   useEffect(() => {
