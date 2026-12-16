@@ -223,21 +223,82 @@ function buildFullCashierReportCanvases({
   const contentWidth = rightEdge - leftEdge;
   const bottomLimit = height - 74;
 
+  
+  // Pengaturan lebar kolom tabel PDF
+  // Menyesuaikan ukuran Portrait dan Landscape
   const colNotaX = leftEdge + 12;
-  const colWaktuX = leftEdge + 114;
-  const colCustX = leftEdge + 184;
-  const colCustW = 215;
-  const colSvcX = colCustX + colCustW + 14;
-  const colNominalRightX = rightEdge - 12;
-  const colNominalW = 132;
-  const colMethodW = 165;
-  const colMethodX = colNominalRightX - colNominalW - colMethodW - 14;
-  const colSvcW = Math.max(120, colMethodX - colSvcX - 14);
+const colWaktuX = leftEdge + (isLandscape ? 112 : 112);
+const colCustX = leftEdge + (isLandscape ? 190 : 212);
+const colCustW = isLandscape ? 250 : 170;
+const colSvcX = colCustX + colCustW + 12;
+const colNominalRightX = rightEdge - 12;
+const colNominalW = isLandscape ? 150 : 105;
+const colMethodW = isLandscape ? 175 : 115;
+const colMethodX = colNominalRightX - colNominalW - colMethodW - 12;
+const colSvcW = Math.max(80, colMethodX - colSvcX - 12);
+  
+
+  // Membatasi panjang nomor nota agar tidak bertabrakan dengan kolom waktu
+  
+const getNotaLines = (nota) => {
+  const original = String(nota || '-');
+  const maxWidth = colWaktuX - colNotaX - 12;
+  const lines = [];
+  let line = '';
+
+  ctx.font = '800 12px sans-serif';
+
+  for (const char of original) {
+    if (line && ctx.measureText(line + char).width > maxWidth) {
+      lines.push(line);
+      line = char;
+    } else {
+      line += char;
+    }
+  }
+
+  if (line) lines.push(line);
+
+  return lines;
+};
+
+const drawFittedNota = (nota, x, baselineY) => {
+  getNotaLines(nota).forEach((line, index) => {
+    ctx.fillText(line, x, baselineY + index * 17);
+  });
+};
+
+const drawFittedWaktu = (waktu, x, baselineY) => {
+  const original = String(waktu || '-');
+  const maxWidth = colCustX - colWaktuX - 12;
+
+  let display = original;
+
+  while (
+    display.length > 1 &&
+    ctx.measureText(display).width > maxWidth
+  ) {
+    display = display.slice(0, -1);
+  }
+
+  if (display !== original && display.length > 3) {
+    display = display.slice(0, -3) + '...';
+  }
+
+  ctx.fillText(display, x, baselineY);
+};
+
+
+
 
   const sortedTransactions = [...(data.transactions || [])].sort((a, b) => b.total - a.total);
   const groupedByMethod = groupTransactionsByMethod(data.transactions || []);
-  const highestTrx = sortedTransactions[0]?.total || data.tertinggi;
-  const lowestTrx = sortedTransactions[sortedTransactions.length - 1]?.total || 0;
+  const paidTransactions = sortedTransactions.filter(
+  (trx) => trx.status === 'Lunas'
+);
+
+const highestTrx = paidTransactions[0]?.total ?? 0;
+const lowestTrx = paidTransactions[paidTransactions.length - 1]?.total ?? 0;
 
   const pages = [];
   let ctx = null;
@@ -298,8 +359,8 @@ function buildFullCashierReportCanvases({
   y += cardH + 26;
 
   // 2. Grafik Pendapatan Harian & Rincian per Kategori
-  ensureSpace(325);
-  const rowH = 300;
+  ensureSpace(275);
+  const rowH = 250;
   const leftW = Math.round(contentWidth * 0.56);
   const rightW = contentWidth - leftW - 20;
 
@@ -312,7 +373,7 @@ function buildFullCashierReportCanvases({
   const plotX = leftEdge + 24;
   const plotY = y + 66;
   const plotW = leftW - 48;
-  const plotH = 185;
+  const plotH = 145;
   const maxVal = Math.max(...data.chart.map((d) => d.nilai), 1);
 
   drawRoundedRect(ctx, plotX - 8, plotY - 8, plotW + 16, plotH + 40, 12, '#FBF8F8');
@@ -345,11 +406,7 @@ function buildFullCashierReportCanvases({
   ctx.font = '800 17px sans-serif';
   ctx.fillText('Rincian per Kategori', rx + 20, y + 30);
 
-  const categories = [
-    { nama: 'Servis', porsi: '58%', nilai: Math.round(data.omzet * 0.58) },
-    { nama: 'Suku cadang', porsi: '27%', nilai: Math.round(data.omzet * 0.27) },
-    { nama: 'Oli', porsi: '15%', nilai: Math.round(data.omzet * 0.15) },
-  ];
+ const categories = data.categories || [];
 
   let ty = y + 66;
   ctx.fillStyle = '#8C0000';
@@ -383,13 +440,13 @@ function buildFullCashierReportCanvases({
     ctx.fillText(formatRupiah(cat.nilai), rx + rightW - 20, ty);
   });
 
-  y += rowH + 24;
+  y += rowH + 14;
 
   // 3. Rincian per Metode Pembayaran & Rata-rata per Jenis Pekerjaan
-  ensureSpace(190);
+  ensureSpace(165);
   const halfW = (contentWidth - 20) / 2;
 
-  drawRoundedRect(ctx, leftEdge, y, halfW, 175, 18, '#FFFFFF', '#E5E7EB');
+  drawRoundedRect(ctx, leftEdge, y, halfW, 150, 18, '#FFFFFF', '#E5E7EB');
   ctx.textAlign = 'left';
   ctx.fillStyle = '#260000';
   ctx.font = '800 16px sans-serif';
@@ -411,8 +468,11 @@ function buildFullCashierReportCanvases({
       : pm.color.includes('260000')
         ? '#260000'
         : '#8C0000';
-    const fillW = Math.max(14, Math.round((pm.persen / 100) * barBgW));
-    drawRoundedRect(ctx, barBgX, py + 2, fillW, 12, 6, fillHex);
+    const fillW = Math.round((pm.persen / 100) * barBgW);
+
+if (fillW > 0) {
+  drawRoundedRect(ctx, barBgX, py + 2, fillW, 12, 6, fillHex);
+}
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#260000';
@@ -424,22 +484,30 @@ function buildFullCashierReportCanvases({
       180
     );
 
-    py += 36;
+    py += 30;
   });
 
   const avgX = leftEdge + halfW + 20;
-  drawRoundedRect(ctx, avgX, y, halfW, 175, 18, '#FFFFFF', '#E5E7EB');
+  drawRoundedRect(ctx, avgX, y, halfW, 150, 18, '#FFFFFF', '#E5E7EB');
   ctx.textAlign = 'left';
   ctx.fillStyle = '#260000';
   ctx.font = '800 16px sans-serif';
   ctx.fillText('Rata-rata per Jenis Pekerjaan', avgX + 20, y + 30);
 
   const avgRows = [
-    { label: 'Servis Rutin / Ringan', val: formatRupiah(data.rataServisRingan) },
-    { label: 'Suku Cadang & Oli', val: formatRupiah(data.rataSparepart) },
-    { label: 'Servis Besar / Overhaul', val: formatRupiah(data.rataServisBesar) },
-    { label: 'Rata-rata Semua Nota', val: formatRupiah(data.rataRata) },
-  ];
+  {
+    label: 'Rata-rata Transaksi Jasa',
+    val: formatRupiah(data.rataServisRingan),
+  },
+  {
+    label: 'Rata-rata Transaksi Suku Cadang',
+    val: formatRupiah(data.rataSparepart),
+  },
+  {
+    label: 'Rata-rata Semua Nota',
+    val: formatRupiah(data.rataRata),
+  },
+];
 
   let ay = y + 56;
   avgRows.forEach((ar) => {
@@ -453,10 +521,10 @@ function buildFullCashierReportCanvases({
     ctx.font = '800 13px sans-serif';
     ctx.fillText(ar.val, avgX + halfW - 20, ay + 8, 125);
 
-    ay += 28;
+    ay += 24;
   });
 
-  y += 198;
+  y += 170;
 
   const drawTableHeader = (sectionTitle = null) => {
     if (sectionTitle) {
@@ -501,10 +569,17 @@ function buildFullCashierReportCanvases({
     const methodText = `${trx.metode} (${trx.status})`;
     const methodLines = wrapCanvasText(ctx, methodText, colMethodW);
 
-    const maxLines = Math.max(custLines.length, svcLines.length, methodLines.length, 1);
-    const lineStep = 17;
-    const textBlockH = maxLines * lineStep;
-    const totalRowH = textBlockH + 14;
+const maxLines = Math.max(
+  getNotaLines(trx.nota).length,
+  custLines.length,
+  svcLines.length,
+  methodLines.length,
+  1
+);
+
+const lineStep = 17;
+const textBlockH = maxLines * lineStep;
+const totalRowH = textBlockH + 14;
 
     if (y + totalRowH > bottomLimit) {
       startNewPage();
@@ -520,11 +595,11 @@ function buildFullCashierReportCanvases({
     ctx.textAlign = 'left';
     ctx.fillStyle = '#8C0000';
     ctx.font = '800 12px sans-serif';
-    ctx.fillText(trx.nota, colNotaX, baseTextY);
+    drawFittedNota(trx.nota, colNotaX, baseTextY);
 
     ctx.fillStyle = '#6B7280';
     ctx.font = '600 12px sans-serif';
-    ctx.fillText(trx.waktu, colWaktuX, baseTextY);
+   drawFittedWaktu(trx.waktu, colWaktuX, baseTextY);
 
     ctx.fillStyle = '#260000';
     ctx.font = '700 12px sans-serif';
@@ -560,111 +635,6 @@ function buildFullCashierReportCanvases({
   });
 
   y += 16;
-
-  // 4B. TABEL 2: Rincian Transaksi per Metode Pembayaran
-  ensureSpace(95);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#260000';
-  ctx.font = '800 17px sans-serif';
-  ctx.fillText(`Rincian Transaksi per Metode Pembayaran (${periodText})`, leftEdge, y + 14);
-  y += 30;
-
-  groupedByMethod.forEach((group) => {
-    ensureSpace(84);
-
-    drawRoundedRect(ctx, leftEdge, y, contentWidth, 34, 8, '#FAF6F5', '#EFE4E4');
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#8C0000';
-    ctx.font = '800 12px sans-serif';
-    ctx.fillText(`${group.method} (${group.items.length} nota)`, colNotaX, y + 21);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#260000';
-    ctx.font = '800 12px sans-serif';
-    ctx.fillText(`Subtotal: ${formatRupiah(group.subtotal)}`, colNominalRightX, y + 21);
-    y += 40;
-
-    if (group.items.length === 0) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#6B7280';
-      ctx.font = '600 12px sans-serif';
-      ctx.fillText('Tidak ada transaksi pada metode ini.', colNotaX, y + 14);
-      y += 32;
-      return;
-    }
-
-    group.items.forEach((trx) => {
-      ctx.font = '700 12px sans-serif';
-      const custLines = wrapCanvasText(ctx, `${trx.pelanggan} · ${trx.kendaraan}`, colCustW);
-
-      ctx.font = '600 12px sans-serif';
-      const svcLines = wrapCanvasText(ctx, trx.layanan, colSvcW);
-      const statusLines = wrapCanvasText(ctx, trx.status, colMethodW);
-
-      const maxLines = Math.max(custLines.length, svcLines.length, statusLines.length, 1);
-      const lineStep = 17;
-      const textBlockH = maxLines * lineStep;
-      const totalRowH = textBlockH + 14;
-
-      if (y + totalRowH > bottomLimit) {
-        startNewPage();
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#260000';
-        ctx.font = '800 17px sans-serif';
-        ctx.fillText(
-          `Rincian Transaksi per Metode Pembayaran (${group.method} — Lanjutan)`,
-          leftEdge,
-          y + 14
-        );
-        y += 30;
-      }
-
-      const baseTextY = y + 12;
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#8C0000';
-      ctx.font = '800 12px sans-serif';
-      ctx.fillText(trx.nota, colNotaX, baseTextY);
-
-      ctx.fillStyle = '#6B7280';
-      ctx.font = '600 12px sans-serif';
-      ctx.fillText(trx.waktu, colWaktuX, baseTextY);
-
-      ctx.fillStyle = '#260000';
-      ctx.font = '700 12px sans-serif';
-      custLines.forEach((line, lIdx) => {
-        ctx.fillText(line, colCustX, baseTextY + lIdx * lineStep);
-      });
-
-      ctx.fillStyle = '#374151';
-      ctx.font = '600 12px sans-serif';
-      svcLines.forEach((line, lIdx) => {
-        ctx.fillText(line, colSvcX, baseTextY + lIdx * lineStep);
-      });
-
-      ctx.fillStyle = '#6B7280';
-      ctx.font = '600 12px sans-serif';
-      statusLines.forEach((line, lIdx) => {
-        ctx.fillText(line, colMethodX, baseTextY + lIdx * lineStep);
-      });
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#260000';
-      ctx.font = '800 13px sans-serif';
-      ctx.fillText(formatRupiah(trx.total), colNominalRightX, baseTextY);
-
-      y += textBlockH + 4;
-      ctx.strokeStyle = '#F3F4F6';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(leftEdge, y);
-      ctx.lineTo(rightEdge, y);
-      ctx.stroke();
-      y += 10;
-    });
-
-    y += 10;
-  });
 
   const totalPages = pages.length;
   pages.forEach((canvas, idx) => {

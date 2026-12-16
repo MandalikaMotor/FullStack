@@ -94,60 +94,86 @@ const getFinancialReport = async (req, res) => {
       ${whereClause}
     `, params);
 
-    // Pendapatan berdasarkan kategori
-    const { rows: itemRows } = await db.query(`
-      SELECT
-        COALESCE(SUM(
-          CASE
-            WHEN ti.item_type IN (
-              'spare_part',
-              'ocr_spare_part'
-            )
-            THEN ti.subtotal
-            ELSE 0
-          END
-        ), 0) AS spare_part_revenue,
+    
+// Pendapatan berdasarkan kategori
+const { rows: itemRows } = await db.query(`
+  SELECT
+    COALESCE(SUM(
+      CASE
+        WHEN ti.item_type IN (
+          'spare_part',
+          'ocr_spare_part'
+        )
+        THEN ti.subtotal
+        ELSE 0
+      END
+    ), 0) AS spare_part_revenue,
 
-        COALESCE(SUM(
-          CASE
-            WHEN ti.item_type IN (
-              'service',
-              'manual_service'
-            )
-            THEN ti.subtotal
-            ELSE 0
-          END
-        ), 0) AS service_revenue,
+    COALESCE(SUM(
+      CASE
+        WHEN ti.item_type IN (
+          'service',
+          'manual_service'
+        )
+        THEN ti.subtotal
+        ELSE 0
+      END
+    ), 0) AS service_revenue,
 
-        COALESCE(SUM(
-          CASE
-            WHEN ti.item_type IN (
-              'spare_part',
-              'ocr_spare_part'
-            )
-            THEN ti.quantity
-            ELSE 0
-          END
-        ), 0) AS spare_parts_sold,
+    COALESCE(SUM(
+      CASE
+        WHEN ti.item_type IN (
+          'spare_part',
+          'ocr_spare_part'
+        )
+        THEN ti.quantity
+        ELSE 0
+      END
+    ), 0) AS spare_parts_sold,
 
-        COALESCE(SUM(
-          CASE
-            WHEN ti.item_type IN (
-              'service',
-              'manual_service'
-            )
-            THEN ti.quantity
-            ELSE 0
-          END
-        ), 0) AS services_sold
+    COALESCE(SUM(
+      CASE
+        WHEN ti.item_type IN (
+          'service',
+          'manual_service'
+        )
+        THEN ti.quantity
+        ELSE 0
+      END
+    ), 0) AS services_sold,
 
-      FROM app.transaction_items ti
+    COALESCE(
+      SUM(ti.subtotal) FILTER (
+        WHERE ti.item_type IN ('service', 'manual_service')
+      ) /
+      NULLIF(
+        COUNT(DISTINCT t.id) FILTER (
+          WHERE ti.item_type IN ('service', 'manual_service')
+        ), 0
+      ),
+      0
+    ) AS average_service_transaction,
 
-      JOIN app.transactions t
-        ON ti.transaction_id = t.id
+    COALESCE(
+      SUM(ti.subtotal) FILTER (
+        WHERE ti.item_type IN ('spare_part', 'ocr_spare_part')
+      ) /
+      NULLIF(
+        COUNT(DISTINCT t.id) FILTER (
+          WHERE ti.item_type IN ('spare_part', 'ocr_spare_part')
+        ), 0
+      ),
+      0
+    ) AS average_spare_part_transaction
 
-      ${whereClause}
-    `, params);
+  FROM app.transaction_items ti
+
+  JOIN app.transactions t
+    ON ti.transaction_id = t.id
+
+  ${whereClause}
+`, params);
+
 
     // Rekap metode pembayaran
     const { rows: paymentRows } = await db.query(`
@@ -401,10 +427,16 @@ const getFinancialReport = async (req, res) => {
           Number(summary.highest_transaction),
 
         spare_part_revenue:
-          Number(items.spare_part_revenue),
+  Number(items.spare_part_revenue),
 
-        service_revenue:
-          Number(items.service_revenue),
+service_revenue:
+  Number(items.service_revenue),
+
+average_service_transaction:
+  Number(items.average_service_transaction),
+
+average_spare_part_transaction:
+  Number(items.average_spare_part_transaction),
 
         spare_parts_sold:
           Number(items.spare_parts_sold),

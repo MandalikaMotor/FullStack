@@ -240,9 +240,13 @@ export const mapReportData = (
     rataRata: Number(
       summary.average_transaction || 0
     ),
-    rataServisRingan: null,
-    rataServisBesar: null,
-    rataSparepart: null,
+    rataServisRingan: Number(
+  summary.average_service_transaction || 0
+),
+rataServisBesar: 0,
+rataSparepart: Number(
+  summary.average_spare_part_transaction || 0
+),
     tertinggi: Number(
       summary.highest_transaction || 0
     ),
