@@ -3,13 +3,11 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, LogOut, ChevronLeft, ChevronRight, CheckCircle2, Clock } from 'lucide-react';
 import { getSpareparts } from '../utils/sparepartStore';
 
-const ANOMALY_STORAGE_KEY = 'mandalika_owner_anomalies_v2';
 
 export default function DashboardLayout({ roleLabel, menus }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [lowStockCount, setLowStockCount] = useState(0);
-  const [unreviewedAnomalyCount, setUnreviewedAnomalyCount] = useState(0);
   const [now, setNow] = useState(() => new Date());
   const location = useLocation();
   const navigate = useNavigate();
@@ -45,36 +43,6 @@ export default function DashboardLayout({ roleLabel, menus }) {
     window.addEventListener('spareparts-updated', syncLowStock);
     return () => window.removeEventListener('spareparts-updated', syncLowStock);
   }, []);
-
-  useEffect(() => {
-    const syncAnomalies = () => {
-      try {
-        const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
-        if (!raw) {
-          setUnreviewedAnomalyCount(5);
-          return;
-        }
-        const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed)) {
-          setUnreviewedAnomalyCount(0);
-          return;
-        }
-        setUnreviewedAnomalyCount(
-          parsed.filter((item) => item.status === 'Belum Ditinjau').length
-        );
-      } catch {
-        setUnreviewedAnomalyCount(0);
-      }
-    };
-
-    syncAnomalies();
-    window.addEventListener('storage', syncAnomalies);
-    window.addEventListener('anomalies-updated', syncAnomalies);
-    return () => {
-      window.removeEventListener('storage', syncAnomalies);
-      window.removeEventListener('anomalies-updated', syncAnomalies);
-    };
-  }, [location.pathname]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -181,10 +149,8 @@ export default function DashboardLayout({ roleLabel, menus }) {
                 item.path === '/owner/anomali' || item.path === '/deteksi-anomali';
 
               const badgeValue = isStockMenu
-                ? lowStockCount
-                : isAnomalyMenu
-                  ? unreviewedAnomalyCount
-                  : item.badge ?? 0;
+  ? lowStockCount
+  : (item.badge ?? 0);
 
               const hasAlert = badgeValue > 0;
               const useHighlightBadge = isStockMenu || isAnomalyMenu;

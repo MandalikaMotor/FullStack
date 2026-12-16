@@ -24,20 +24,7 @@ import DashboardOwner from './pages/owner/DashboardOwner';
 import KelolaAkunKasir from './pages/owner/KelolaAkunKasir';
 import DeteksiAnomali from './pages/owner/DeteksiAnomali';
 import Pengaturan from './pages/owner/Pengaturan';
-
-const ANOMALY_STORAGE_KEY = 'mandalika_owner_anomalies_v2';
-
-function getPendingAnomalyCount() {
-  try {
-    const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
-    if (!raw) return 5;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return 0;
-    return parsed.filter((item) => item.status === 'Belum Ditinjau').length;
-  } catch {
-    return 0;
-  }
-}
+import { getAnomalies } from './services/anomalyService';
 
 const kasirMenus = [
   { label: 'Main Dashboard', path: '/kasir/dashboard', icon: LayoutGrid },
@@ -48,9 +35,52 @@ const kasirMenus = [
   { label: 'Laporan Transaksi', path: '/laporan', icon: BarChart2 },
 ];
 
-function RoleAwareLayout({ anomalyBadge }) {
+function RoleAwareLayout() {
   const user = JSON.parse(localStorage.getItem('user'));
   const isOwner = user?.role === 'owner';
+  const [anomalyBadge, setAnomalyBadge] = useState(0);
+
+  useEffect(() => {
+    if (!isOwner) return;
+
+    let active = true;
+    let requestId = 0;
+
+    const syncBadge = async () => {
+      const currentRequest = ++requestId;
+
+      try {
+        const data = await getAnomalies(30);
+
+        if (active && currentRequest === requestId) {
+          setAnomalyBadge(
+            Number(data?.summary?.pending_anomalies || 0)
+          );
+        }
+      } catch (error) {
+        console.warn(
+          'Gagal mengambil notifikasi anomali:',
+          error.message
+        );
+      }
+    };
+
+    syncBadge();
+
+    window.addEventListener('storage', syncBadge);
+    window.addEventListener('anomalies-updated', syncBadge);
+    window.addEventListener('focus', syncBadge);
+
+    const interval = setInterval(syncBadge, 15000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('storage', syncBadge);
+      window.removeEventListener('anomalies-updated', syncBadge);
+      window.removeEventListener('focus', syncBadge);
+      clearInterval(interval);
+    };
+  }, [isOwner]);
 
   const ownerMenus = [
     { label: 'Main Dashboard', path: '/owner/dashboard', icon: LayoutGrid },
@@ -63,7 +93,7 @@ function RoleAwareLayout({ anomalyBadge }) {
       label: 'Deteksi Anomali',
       path: '/owner/anomali',
       icon: Sparkles,
-      badge: anomalyBadge,
+      badge: anomalyBadge > 0 ? anomalyBadge : undefined,
     },
     { label: 'Pengaturan', path: '/owner/pengaturan', icon: Settings },
   ];
@@ -77,25 +107,6 @@ function RoleAwareLayout({ anomalyBadge }) {
 }
 
 export default function App() {
-  const [anomalyBadge, setAnomalyBadge] = useState(() => getPendingAnomalyCount());
-
-  useEffect(() => {
-    const syncBadge = () => {
-      setAnomalyBadge(getPendingAnomalyCount());
-    };
-
-    syncBadge();
-    window.addEventListener('storage', syncBadge);
-    window.addEventListener('anomalies-updated', syncBadge);
-
-    const interval = setInterval(syncBadge, 1000);
-    return () => {
-      window.removeEventListener('storage', syncBadge);
-      window.removeEventListener('anomalies-updated', syncBadge);
-      clearInterval(interval);
-    };
-  }, []);
-
   return (
     <BrowserRouter>
       <Routes>
@@ -104,9 +115,9 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
 
-        {/* Satu Layout Persisten untuk Semua Halaman Terproteksi */}
+        {/* Layout Persisten */}
         <Route element={<ProtectedRoute allowedRoles={['kasir', 'owner']} />}>
-          <Route element={<RoleAwareLayout anomalyBadge={anomalyBadge} />}>
+          <Route element={<RoleAwareLayout />}>
             <Route path="/kasir/dashboard" element={<DashboardOwner />} />
             <Route path="/kasir/transaksi" element={<TransaksiKasir />} />
             <Route path="/riwayat" element={<RiwayatTransaksi />} />

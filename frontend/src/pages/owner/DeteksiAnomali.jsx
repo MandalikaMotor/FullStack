@@ -546,27 +546,29 @@ const summaryCounts = useMemo(() => {
           </div>
         </div>
 
-        <div className="bg-white rounded-3xl shadow-sm px-6 py-4 flex flex-wrap items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={() => handleMarkDecision('valid')}
-            disabled={isReviewing || selectedAnomaly.status === 'Selesai'}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#260000] font-bold text-xs sm:text-sm transition cursor-pointer outline-none"
-          >
-            <X size={15} />
-            <span>Tandai Bukan Anomali</span>
-          </button>
+        {selectedAnomaly.status !== 'Selesai' && (
+  <div className="bg-white rounded-3xl shadow-sm px-6 py-4 flex flex-wrap items-center justify-end gap-3">
+    <button
+      type="button"
+      onClick={() => handleMarkDecision('valid')}
+      disabled={isReviewing}
+      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#260000] font-bold text-xs sm:text-sm transition cursor-pointer outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <X size={15} />
+      <span>Tandai Bukan Anomali</span>
+    </button>
 
-          <button
-            type="button"
-            onClick={() => handleMarkDecision('confirmed')}
-            disabled={isReviewing || selectedAnomaly.status === 'Selesai'}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-extrabold text-xs sm:text-sm transition cursor-pointer outline-none"
-          >
-            <Check size={15} />
-            <span>Konfirmasi Anomali</span>
-          </button>
-        </div>
+    <button
+      type="button"
+      onClick={() => handleMarkDecision('confirmed')}
+      disabled={isReviewing}
+      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-extrabold text-xs sm:text-sm transition cursor-pointer outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <Check size={15} />
+      <span>Konfirmasi Anomali</span>
+    </button>
+  </div>
+)}
       </div>
     );
   }
