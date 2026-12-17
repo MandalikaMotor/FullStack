@@ -36,7 +36,7 @@ export default function AuthLayout({
         />
 
         {/* 2. Lapisan Merah Transparan (ubah /75 ke /65 agar gambar makin terlihat atau /85 agar lebih pekat) */}
-        <div className="absolute inset-0 bg-[#8C0000]/60" />
+        <div className="absolute inset-0 bg-[#8C0000]/70" />
 
         {/* 3. Konten Utama */}
         <div className="relative z-10">

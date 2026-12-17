@@ -16,6 +16,21 @@ const MONTH_NAMES = [
   'Desember',
 ];
 
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
 const DAY_LABELS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
 function parseISODate(isoStr) {
@@ -25,6 +40,13 @@ function parseISODate(isoStr) {
   return new Date(y, m - 1, d);
 }
 
+function parseYearMonth(ymStr) {
+  if (!ymStr || typeof ymStr !== 'string') return new Date();
+  const [y, m] = ymStr.split('-').map(Number);
+  if (!y || !m) return new Date();
+  return new Date(y, m - 1, 1);
+}
+
 function toISODate(dateObj) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -32,7 +54,12 @@ function toISODate(dateObj) {
   return `${y}-${m}-${d}`;
 }
 
+function toYearMonth(year, monthIdx) {
+  return `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+}
+
 function formatDisplayDate(isoStr) {
+  if (!isoStr) return 'Pilih tanggal';
   const date = parseISODate(isoStr);
   return new Intl.DateTimeFormat('id-ID', {
     day: '2-digit',
@@ -41,24 +68,33 @@ function formatDisplayDate(isoStr) {
   }).format(date);
 }
 
+function formatDisplayMonth(ymStr) {
+  if (!ymStr) return 'Pilih bulan';
+  const date = parseYearMonth(ymStr);
+  return `${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
+}
+
 export default function CustomDatePicker({
+  mode = 'date', // 'date' | 'month'
   value,
   onChange,
+  minDate = '',
+  maxDate = '',
   size = 'md',
   align = 'left',
   className = '',
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const selectedDate = parseISODate(value);
-  const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
-  const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
+  const initialDate = mode === 'month' ? parseYearMonth(value) : parseISODate(value);
+  const [viewYear, setViewYear] = useState(initialDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
   const containerRef = useRef(null);
 
   useEffect(() => {
-    const parsed = parseISODate(value);
+    const parsed = mode === 'month' ? parseYearMonth(value) : parseISODate(value);
     setViewYear(parsed.getFullYear());
     setViewMonth(parsed.getMonth());
-  }, [value]);
+  }, [value, mode]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -81,6 +117,12 @@ export default function CustomDatePicker({
     calendarCells.push(new Date(viewYear, viewMonth, d));
   }
 
+  const isDayDisabled = (isoStr) => {
+    if (minDate && isoStr < minDate) return true;
+    if (maxDate && isoStr > maxDate) return true;
+    return false;
+  };
+
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
       setViewMonth(11);
@@ -100,19 +142,34 @@ export default function CustomDatePicker({
   };
 
   const handleSelectDay = (dateObj) => {
-    onChange(toISODate(dateObj));
+    const iso = toISODate(dateObj);
+    if (isDayDisabled(iso)) return;
+    onChange(iso);
+    setIsOpen(false);
+  };
+
+  const handleSelectMonth = (monthIdx) => {
+    onChange(toYearMonth(viewYear, monthIdx));
+    setViewMonth(monthIdx);
     setIsOpen(false);
   };
 
   const handleSelectToday = () => {
     const now = new Date();
-    onChange(toISODate(now));
+    const todayStr = toISODate(now);
+    if (mode === 'month') {
+      onChange(toYearMonth(now.getFullYear(), now.getMonth()));
+    } else if (!isDayDisabled(todayStr)) {
+      onChange(todayStr);
+    }
     setViewYear(now.getFullYear());
     setViewMonth(now.getMonth());
     setIsOpen(false);
   };
 
-  const todayISO = toISODate(new Date());
+  const now = new Date();
+  const todayISO = toISODate(now);
+  const currentYM = toYearMonth(now.getFullYear(), now.getMonth());
   const isCompact = size === 'sm';
 
   return (
@@ -132,7 +189,9 @@ export default function CustomDatePicker({
       >
         <span className="flex items-center gap-2 min-w-0">
           <Calendar size={isCompact ? 14 : 15} className="text-[#8C0000] shrink-0" />
-          <span className="truncate">{formatDisplayDate(value)}</span>
+          <span className="truncate">
+            {mode === 'month' ? formatDisplayMonth(value) : formatDisplayDate(value)}
+          </span>
         </span>
         <ChevronDown
           size={isCompact ? 14 : 15}
@@ -148,81 +207,114 @@ export default function CustomDatePicker({
             align === 'right' ? 'right-0' : 'left-0'
           } mt-2 z-50 w-72 bg-white rounded-2xl border border-[#8C0000]/25 shadow-[0_14px_32px_rgba(38,0,0,0.16)] p-3.5 select-none`}
         >
-          {/* Navigasi Bulan & Tahun */}
+          {/* Navigasi Bulan / Tahun */}
           <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-gray-100">
             <button
               type="button"
-              onClick={handlePrevMonth}
+              onClick={mode === 'month' ? () => setViewYear((y) => y - 1) : handlePrevMonth}
               className="w-7 h-7 rounded-lg hover:bg-[#FFE100]/35 text-[#260000] hover:text-[#8C0000] flex items-center justify-center transition cursor-pointer outline-none"
             >
               <ChevronLeft size={16} />
             </button>
 
             <span className="text-xs font-extrabold text-[#260000]">
-              {MONTH_NAMES[viewMonth]} {viewYear}
+              {mode === 'month' ? `Tahun ${viewYear}` : `${MONTH_NAMES[viewMonth]} ${viewYear}`}
             </span>
 
             <button
               type="button"
-              onClick={handleNextMonth}
+              onClick={mode === 'month' ? () => setViewYear((y) => y + 1) : handleNextMonth}
               className="w-7 h-7 rounded-lg hover:bg-[#FFE100]/35 text-[#260000] hover:text-[#8C0000] flex items-center justify-center transition cursor-pointer outline-none"
             >
               <ChevronRight size={16} />
             </button>
           </div>
 
-          {/* Header Hari */}
-          <div className="grid grid-cols-7 gap-1 text-center mb-1">
-            {DAY_LABELS.map((day) => (
-              <span
-                key={day}
-                className="text-[10px] font-extrabold text-[#8C0000] uppercase py-1"
-              >
-                {day}
-              </span>
-            ))}
-          </div>
+          {mode === 'month' ? (
+            <div className="grid grid-cols-3 gap-1.5 text-center py-0.5">
+              {MONTH_SHORT_NAMES.map((mShort, idx) => {
+                const ymVal = toYearMonth(viewYear, idx);
+                const isSelected = ymVal === value;
+                const isCurrent = ymVal === currentYM;
 
-          {/* Grid Tanggal */}
-          <div className="grid grid-cols-7 gap-1 text-center">
-            {calendarCells.map((cellDate, idx) => {
-              if (!cellDate) {
-                return <span key={`empty-${idx}`} className="h-8" />;
-              }
-              const cellISO = toISODate(cellDate);
-              const isSelected = cellISO === value;
-              const isToday = cellISO === todayISO;
+                return (
+                  <button
+                    key={ymVal}
+                    type="button"
+                    onClick={() => handleSelectMonth(idx)}
+                    className={`py-2 rounded-xl text-xs transition-all cursor-pointer outline-none ${
+                      isSelected
+                        ? 'bg-[#FFE100] text-[#8C0000] font-black ring-1 ring-[#8C0000]/40'
+                        : isCurrent
+                          ? 'bg-[#8C0000]/10 text-[#8C0000] font-extrabold hover:bg-[#FFE100]/35'
+                          : 'text-[#260000] font-semibold hover:bg-[#FFE100]/25 hover:text-[#8C0000]'
+                    }`}
+                  >
+                    {mShort}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <>
+              {/* Header Hari */}
+              <div className="grid grid-cols-7 gap-1 text-center mb-1">
+                {DAY_LABELS.map((day) => (
+                  <span
+                    key={day}
+                    className="text-[10px] font-extrabold text-[#8C0000] uppercase py-1"
+                  >
+                    {day}
+                  </span>
+                ))}
+              </div>
 
-              return (
-                <button
-                  key={cellISO}
-                  type="button"
-                  onClick={() => handleSelectDay(cellDate)}
-                  className={`h-8 rounded-lg text-xs transition-all cursor-pointer outline-none ${
-                    isSelected
-                      ? 'bg-[#FFE100] text-[#8C0000] font-black ring-1 ring-[#8C0000]/40'
-                      : isToday
-                        ? 'bg-[#8C0000]/10 text-[#8C0000] font-extrabold hover:bg-[#FFE100]/35'
-                        : 'text-[#260000] font-semibold hover:bg-[#FFE100]/25 hover:text-[#8C0000]'
-                  }`}
-                >
-                  {cellDate.getDate()}
-                </button>
-              );
-            })}
-          </div>
+              {/* Grid Tanggal */}
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {calendarCells.map((cellDate, idx) => {
+                  if (!cellDate) {
+                    return <span key={`empty-${idx}`} className="h-8" />;
+                  }
+                  const cellISO = toISODate(cellDate);
+                  const isSelected = cellISO === value;
+                  const isToday = cellISO === todayISO;
+                  const disabled = isDayDisabled(cellISO);
 
-          {/* Footer Cepat: Hari Ini */}
+                  return (
+                    <button
+                      key={cellISO}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => handleSelectDay(cellDate)}
+                      className={`h-8 rounded-lg text-xs transition-all outline-none ${
+                        disabled
+                          ? 'text-gray-300 cursor-not-allowed'
+                          : isSelected
+                            ? 'bg-[#FFE100] text-[#8C0000] font-black ring-1 ring-[#8C0000]/40 cursor-pointer'
+                            : isToday
+                              ? 'bg-[#8C0000]/10 text-[#8C0000] font-extrabold hover:bg-[#FFE100]/35 cursor-pointer'
+                              : 'text-[#260000] font-semibold hover:bg-[#FFE100]/25 hover:text-[#8C0000] cursor-pointer'
+                      }`}
+                    >
+                      {cellDate.getDate()}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* Footer Cepat */}
           <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between">
             <span className="text-[10px] font-semibold text-gray-400">
-              Pilih tanggal laporan
+              {mode === 'month' ? 'Pilih bulan transaksi' : 'Pilih tanggal transaksi'}
             </span>
             <button
               type="button"
               onClick={handleSelectToday}
               className="px-2.5 py-1 rounded-lg bg-[#8C0000] hover:bg-[#6d0000] text-[#FFE100] text-[11px] font-extrabold transition cursor-pointer outline-none"
             >
-              Hari Ini
+              {mode === 'month' ? 'Bulan Ini' : 'Hari Ini'}
             </button>
           </div>
         </div>

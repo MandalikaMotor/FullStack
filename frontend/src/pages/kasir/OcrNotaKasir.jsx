@@ -9,18 +9,16 @@ import {
   Trash2,
   RotateCcw,
   FileText,
-  AlertCircle,
   Save,
   Eye,
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
+import FailureBanner from '../../components/FailureBanner';
 
 const OCR_HISTORY_STORAGE_KEY = 'mandalika_ocr_transactions_v1';
-
 const PAYMENT_OPTIONS = ['Tunai', 'QRIS', 'VA BCA', 'VA Mandiri'];
 
-// Parser teks mentah hasil OCR menjadi struktur data nota bengkel
 function parseRawOcrText(rawText) {
   const lines = rawText
     .split('\n')
@@ -85,11 +83,10 @@ export default function OcrNotaKasir() {
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanDone, setScanDone] = useState(false);
-  const [ocrError, setOcrError] = useState('');
+  const [ocrFailed, setOcrFailed] = useState(false);
   const [rawOcrText, setRawOcrText] = useState('');
   const [showRawText, setShowRawText] = useState(false);
 
-  // Form Hasil Ekstraksi OCR yang Bisa Diedit Kasir
   const [notaAsli, setNotaAsli] = useState('');
   const [tanggalNota, setTanggalNota] = useState(new Date().toISOString().split('T')[0]);
   const [pelanggan, setPelanggan] = useState('');
@@ -99,12 +96,10 @@ export default function OcrNotaKasir() {
   const [metode, setMetode] = useState('Tunai');
   const [items, setItems] = useState([]);
 
-  // Tambah item manual jika ada baris nota yang terlewat
   const [newItemName, setNewItemName] = useState('');
   const [newItemType, setNewItemType] = useState('servis');
   const [newItemPrice, setNewItemPrice] = useState('');
 
-  // Riwayat hasil simpan OCR sesi ini
   const [savedOcrRecords, setSavedOcrRecords] = useState(() => {
     try {
       const saved = localStorage.getItem(OCR_HISTORY_STORAGE_KEY);
@@ -115,12 +110,18 @@ export default function OcrNotaKasir() {
   });
   const [saveBanner, setSaveBanner] = useState(null);
 
+  const triggerOcrFailure = (customMessage, customCode = 'ERR_OCR_UNREADABLE') => {
+    setScanProgress(0);
+    setOcrFailed(true);
+    console.warn('[OCR FAILED]', customCode, customMessage);
+  };
+
   const handleFileChange = (file) => {
     if (!file || !file.type.startsWith('image/')) return;
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setScanDone(false);
-    setOcrError('');
+    setOcrFailed(false);
     setSaveBanner(null);
   };
 
@@ -134,7 +135,7 @@ export default function OcrNotaKasir() {
     if (!previewUrl) return;
     setIsScanning(true);
     setScanProgress(15);
-    setOcrError('');
+    setOcrFailed(false);
     setSaveBanner(null);
 
     const progressTimer = setInterval(() => {
@@ -145,11 +146,15 @@ export default function OcrNotaKasir() {
       const tesseractModule = await import(/* @vite-ignore */ 'tesseract.js');
       const worker = await tesseractModule.createWorker('ind+eng');
       const result = await worker.recognize(previewUrl);
-      const detectedText = result?.data?.text || '';
+      const detectedText = (result?.data?.text || '').trim();
       await worker.terminate();
 
       clearInterval(progressTimer);
       setScanProgress(100);
+
+      if (!detectedText) {
+        throw new Error('EMPTY_OCR_TEXT');
+      }
 
       const parsed = parseRawOcrText(detectedText);
       setRawOcrText(detectedText);
@@ -162,10 +167,9 @@ export default function OcrNotaKasir() {
       setMetode(parsed.metode);
       setItems(parsed.items);
       setScanDone(true);
-    } catch {
+    } catch (err) {
       clearInterval(progressTimer);
-      setScanProgress(0);
-      setOcrError('Gagal memproses OCR pada foto nota. Pastikan gambar jelas atau isi form secara manual.');
+      triggerOcrFailure(err?.message || 'Gagal membaca teks nota');
     } finally {
       setIsScanning(false);
     }
@@ -242,6 +246,7 @@ export default function OcrNotaKasir() {
     setSelectedFile(null);
     setPreviewUrl('');
     setScanDone(false);
+    setOcrFailed(false);
     setScanProgress(0);
     setRawOcrText('');
     setItems([]);
@@ -255,7 +260,6 @@ export default function OcrNotaKasir() {
 
   return (
     <div className="space-y-6">
-      {/* Header Judul */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -281,7 +285,25 @@ export default function OcrNotaKasir() {
         )}
       </div>
 
-      {/* Notifikasi Berhasil Disimpan */}
+      <FailureBanner
+        visible={ocrFailed}
+        badge="OCR GAGAL"
+        code="ERR_OCR_UNREADABLE"
+        title="Teks pada Foto Nota Tidak Berhasil Dibaca"
+        message="Gambar nota terlalu buram, terpotong, atau tidak mengandung teks yang jelas. Silakan scan ulang atau isi data nota secara manual."
+        retryLabel="Scan Ulang"
+        onRetry={() => {
+          setOcrFailed(false);
+          if (previewUrl) runOcrExtraction();
+        }}
+        secondaryLabel="Input Manual"
+        onSecondary={() => {
+          setOcrFailed(false);
+          setScanDone(true);
+        }}
+        onDismiss={() => setOcrFailed(false)}
+      />
+
       {saveBanner && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -307,26 +329,7 @@ export default function OcrNotaKasir() {
         </div>
       )}
 
-      {/* Notifikasi Error OCR */}
-      {ocrError && (
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <AlertCircle size={20} className="text-red-600 shrink-0 mt-0.5" />
-            <p className="text-xs sm:text-sm font-bold text-red-800">{ocrError}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setOcrError('')}
-            className="px-3 py-1 rounded-full bg-white border border-red-200 text-red-700 text-xs font-bold cursor-pointer shrink-0"
-          >
-            Tutup
-          </button>
-        </div>
-      )}
-
-      {/* Grid 2 Kolom: Kiri Upload & Preview Foto Nota, Kanan Form Verifikasi Hasil OCR */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* KOLOM KIRI (5 Kolom): UPLOAD & PREVIEW FOTO NOTA */}
         <div className="lg:col-span-5 bg-white p-5 sm:p-6 rounded-3xl shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -442,7 +445,6 @@ export default function OcrNotaKasir() {
           )}
         </div>
 
-        {/* KOLOM KANAN (7 Kolom): HASIL EKSTRAKSI & KONFIRMASI TRANSAKSI */}
         <form
           onSubmit={handleSaveToTransactions}
           className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-3xl shadow-sm space-y-5"
@@ -477,7 +479,6 @@ export default function OcrNotaKasir() {
             </div>
           ) : (
             <>
-              {/* Identitas Nota Sebelumnya */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -568,7 +569,6 @@ export default function OcrNotaKasir() {
                 </div>
               </div>
 
-              {/* Daftar Item Terbaca dari Nota */}
               <div className="space-y-2.5 pt-2 border-t border-gray-100">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-extrabold text-[#260000]">
@@ -625,7 +625,6 @@ export default function OcrNotaKasir() {
                   ))}
                 </div>
 
-                {/* Tambah Baris Manual jika ada yang terlewat */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2">
                   <select
                     value={newItemType}
@@ -661,7 +660,6 @@ export default function OcrNotaKasir() {
                 </div>
               </div>
 
-              {/* Total & Tombol Simpan Transaksi */}
               <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <span className="text-xs font-bold text-gray-500 block">
@@ -686,7 +684,6 @@ export default function OcrNotaKasir() {
         </form>
       </div>
 
-      {/* Riwayat Nota yang Berhasil Ditambahkan via OCR */}
       {savedOcrRecords.length > 0 && (
         <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm space-y-3">
           <div className="flex items-center justify-between">

@@ -31,6 +31,7 @@ import {
 import { requestAIAnomalyDetailAnalysis } from '../../services/aiAnomalyService';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
+import FailureBanner from '../../components/FailureBanner';
 
 const PERIOD_OPTIONS = ['7 hari terakhir', '14 hari terakhir', '30 hari terakhir'];
 
@@ -75,25 +76,6 @@ const GROUP_SECTIONS = [
   },
 ];
 
-function isObsoletePaymentAnomaly(item) {
-  if (!item) return true;
-  const kategori = String(item.kategori || '').toLowerCase();
-  const kategoriSingkat = String(item.kategoriSingkat || '').toLowerCase();
-  const deskripsi = String(item.deskripsiSingkat || '').toLowerCase();
-
-  return (
-    kategori === 'pembayaran' ||
-    kategoriSingkat === 'pembayaran' ||
-    kategori.includes('notifikasi pembayaran berulang') ||
-    deskripsi.includes('notifikasi konfirmasi pembayaran muncul berulang')
-  );
-}
-
-function sanitizeAnomalies(list) {
-  if (!Array.isArray(list)) return [];
-  return list.filter((item) => !isObsoletePaymentAnomaly(item));
-}
-
 function CustomTrendTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;
   const row = payload[0].payload;
@@ -108,11 +90,9 @@ function CustomTrendTooltip({ active, payload }) {
 export default function DeteksiAnomali() {
   const [anomalies, setAnomalies] = useState([]);
 
-  // View mode: 'overview' | 'list' | 'detail'
   const [viewMode, setViewMode] = useState('overview');
   const [selectedAnomalyId, setSelectedAnomalyId] = useState(null);
 
-  // Filter & state tampilan
   const [period, setPeriod] = useState('7 hari terakhir');
   const [isTrendOpen, setIsTrendOpen] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -120,9 +100,8 @@ export default function DeteksiAnomali() {
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
-  const [aiError, setAiError] = useState('');
+  const [anomalyBannerFailed, setAnomalyBannerFailed] = useState(false);
 
-  // State popup konfirmasi keputusan owner: { type: 'valid' | 'confirmed' } | null
   const [decisionPopup, setDecisionPopup] = useState(null);
 
   const selectedAnomaly = useMemo(
@@ -130,10 +109,15 @@ export default function DeteksiAnomali() {
     [anomalies, selectedAnomalyId]
   );
 
+  const triggerAnomalyFailure = (customCode = 'ERR_ANOMALY_AI') => {
+    setAnomalyBannerFailed(true);
+    console.warn('[ANOMALY FAILED]', customCode);
+  };
+
   const openDetail = (anomalyId) => {
     setSelectedAnomalyId(anomalyId);
     setDecisionPopup(null);
-    setAiError('');
+    setAnomalyBannerFailed(false);
     setViewMode('detail');
   };
 
@@ -144,7 +128,7 @@ export default function DeteksiAnomali() {
   const handleRunAIAnalysis = async () => {
     if (!selectedAnomaly) return;
     setIsAnalyzingAI(true);
-    setAiError('');
+    setAnomalyBannerFailed(false);
     try {
       const analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly);
       setAnomalies((prev) =>
@@ -153,7 +137,7 @@ export default function DeteksiAnomali() {
         )
       );
     } catch {
-      setAiError('Gagal mengambil analisis AI dari server backend.');
+      triggerAnomalyFailure('ERR_ANOMALY_AI');
     } finally {
       setIsAnalyzingAI(false);
     }
@@ -225,9 +209,6 @@ export default function DeteksiAnomali() {
     return 'bg-slate-100 text-slate-700';
   };
 
-  // =========================================================================
-  // TAMPILAN 3: DETAIL ANOMALI + ANALISIS AI
-  // =========================================================================
   if (viewMode === 'detail' && selectedAnomaly) {
     return (
       <div className="space-y-5">
@@ -254,6 +235,25 @@ export default function DeteksiAnomali() {
         <div>
           <h2 className="text-2xl font-extrabold text-[#260000]">Detail Anomali</h2>
         </div>
+
+        <FailureBanner
+          visible={anomalyBannerFailed}
+          badge="ANALISIS GAGAL"
+          code="ERR_ANOMALY_AI"
+          title="Gagal Memuat Analisis Detail Anomali"
+          message="Proses analisis AI tidak berhasil dijalankan. Silakan coba analisis ulang atau tinjau data transaksi secara manual."
+          retryLabel="Analisis Ulang"
+          onRetry={() => {
+            setAnomalyBannerFailed(false);
+            handleRunAIAnalysis();
+          }}
+          secondaryLabel="Kembali ke Daftar"
+          onSecondary={() => {
+            setAnomalyBannerFailed(false);
+            setViewMode('list');
+          }}
+          onDismiss={() => setAnomalyBannerFailed(false)}
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           <div className="lg:col-span-7 bg-white rounded-3xl shadow-sm overflow-hidden">
@@ -363,11 +363,6 @@ export default function DeteksiAnomali() {
                   Dapatkan penjelasan lengkap mengenai alasan transaksi ini ditandai sebagai anomali.
                 </p>
               )}
-              {aiError && (
-                <p className="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-                  {aiError}
-                </p>
-              )}
             </div>
 
             <div className="pt-6 flex justify-center">
@@ -390,7 +385,6 @@ export default function DeteksiAnomali() {
           </div>
         </div>
 
-        {/* Tombol Keputusan: Tandai Bukan Anomali (Merah) & Konfirmasi Anomali (Hijau) */}
         <div className="pt-1 flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
@@ -411,7 +405,6 @@ export default function DeteksiAnomali() {
           </button>
         </div>
 
-        {/* Popup Konfirmasi Langsung Tanpa Catatan */}
         {decisionPopup && (
           <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl shadow-xl max-w-md w-full p-6 space-y-5">
@@ -472,9 +465,6 @@ export default function DeteksiAnomali() {
     );
   }
 
-  // =========================================================================
-  // TAMPILAN 2: DAFTAR ANOMALI (FILTER & KELOMPOK KATEGORI)
-  // =========================================================================
   if (viewMode === 'list') {
     return (
       <div className="space-y-5">
@@ -507,7 +497,6 @@ export default function DeteksiAnomali() {
           />
         </div>
 
-        {/* Bar Pencarian & Filter */}
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <div className="relative flex-1">
             <Search size={16} className="absolute left-4 top-3 text-gray-400" />
@@ -541,7 +530,6 @@ export default function DeteksiAnomali() {
           </div>
         </div>
 
-        {/* Kelompok Kategori */}
         <div className="space-y-4">
           {GROUP_SECTIONS.map((sec) => {
             const SectionIcon = sec.icon;
@@ -624,12 +612,8 @@ export default function DeteksiAnomali() {
     );
   }
 
-  // =========================================================================
-  // TAMPILAN 1: RINGKASAN DETEKSI ANOMALI (UTAMA)
-  // =========================================================================
   return (
     <div className="space-y-5">
-      {/* Header Judul + Pemilih Periode Custom */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-extrabold text-[#260000]">Deteksi Anomali</h2>
@@ -648,7 +632,25 @@ export default function DeteksiAnomali() {
         />
       </div>
 
-      {/* 3 KARTU METRIK ATAS */}
+      <FailureBanner
+        visible={anomalyBannerFailed}
+        badge="PERINGATAN ANOMALI"
+        code="ERR_ANOMALY_DETECTED"
+        title="Terdeteksi Pola Transaksi Tidak Wajar"
+        message="Sistem menemukan indikasi transaksi di luar pola normal atau proses analisis gagal dimuat. Buka daftar anomali untuk memeriksa rinciannya."
+        retryLabel="Tinjau Sekarang"
+        onRetry={() => {
+          setAnomalyBannerFailed(false);
+          setViewMode('list');
+        }}
+        secondaryLabel="Lihat Daftar"
+        onSecondary={() => {
+          setAnomalyBannerFailed(false);
+          setViewMode('list');
+        }}
+        onDismiss={() => setAnomalyBannerFailed(false)}
+      />
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white rounded-3xl p-5 shadow-sm space-y-2.5">
           <div className="flex items-center gap-2">
@@ -684,7 +686,6 @@ export default function DeteksiAnomali() {
         </div>
       </div>
 
-      {/* BANNER RINGKASAN DETEKSI (KREM LEMBUT) */}
       <div className="bg-[#FFFDF0] border border-[#F5EBB8] rounded-3xl px-5 py-4 flex items-start sm:items-center gap-3.5 shadow-2xs">
         <div className="w-10 h-10 rounded-2xl bg-[#FFF4C2] text-[#D97706] flex items-center justify-center shrink-0">
           <FileText size={20} />
@@ -700,7 +701,6 @@ export default function DeteksiAnomali() {
         </div>
       </div>
 
-      {/* GRAFIK BATANG TREN ANOMALI */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-start gap-2.5">
@@ -767,7 +767,6 @@ export default function DeteksiAnomali() {
         )}
       </div>
 
-      {/* TABEL ANOMALI TERBARU */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">

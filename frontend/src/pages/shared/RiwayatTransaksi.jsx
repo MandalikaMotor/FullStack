@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   Calendar,
@@ -13,16 +13,46 @@ import {
   Download,
   Printer,
   Lock,
+  RotateCcw,
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
+import CustomDatePicker from '../../components/CustomDatePicker';
+
+const TRANSACTIONS_STORAGE_KEY = 'mandalika_transactions_v1';
 
 const METHOD_FILTER_OPTIONS = [
-  { label: 'Semua Metode', value: 'Semua' },
-  { label: 'QRIS', value: 'QRIS' },
-  { label: 'Tunai', value: 'Tunai' },
-  { label: 'Virtual Account', value: 'VA' },
+  { label: 'Metode: Semua', value: 'Semua' },
+  { label: 'Metode: QRIS', value: 'QRIS' },
+  { label: 'Metode: Tunai', value: 'Tunai' },
+  { label: 'Metode: Virtual Account', value: 'VA' },
 ];
+
+const YEAR_FILTER_OPTIONS = ['2024', '2025', '2026', '2027'];
+
+function parseDateSafe(value) {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function toInputDateString(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadStoredTransactions() {
+  try {
+    const raw = localStorage.getItem(TRANSACTIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 export default function RiwayatTransaksi() {
   const user = (() => {
@@ -34,50 +64,169 @@ export default function RiwayatTransaksi() {
   })();
   const isOwner = user.role === 'owner';
 
+  const now = new Date();
+  const todayStr = toInputDateString(now);
+  const yesterdayDate = new Date(now);
+  yesterdayDate.setDate(now.getDate() - 1);
+
   const todayShort = new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-  }).format(new Date());
+  }).format(now);
 
   const dateFilterOptions = [
-    { label: 'Semua Tanggal', value: 'Semua' },
+    { label: 'Tanggal: Semua', value: 'Semua' },
     { label: `Hari Ini (${todayShort})`, value: 'Hari Ini' },
     { label: 'Kemarin', value: 'Kemarin' },
+    { label: 'Bulan Ini', value: 'Bulan Ini' },
+    { label: 'Tahun Ini', value: 'Tahun Ini' },
+    { label: 'Rentang Tanggal...', value: 'Rentang' },
   ];
 
-  const [transactions] = useState([]);
+  const [transactions, setTransactions] = useState(() => loadStoredTransactions());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [dateScope, setDateScope] = useState(isOwner ? 'Semua' : 'Hari Ini');
+
+  // Filter rentang tanggal, bulan & tahun
+  const [startDate, setStartDate] = useState(todayStr);
+  const [endDate, setEndDate] = useState(todayStr);
+  const [selectedMonth, setSelectedMonth] = useState(
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  );
+  const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()));
+
   const [selectedNota, setSelectedNota] = useState(null);
 
-  const filteredTransactions = transactions.filter((trx) => {
-    if (!isOwner && trx.tanggal !== 'Hari Ini') return false;
-    if (isOwner && dateScope !== 'Semua' && trx.tanggal !== dateScope) return false;
+  useEffect(() => {
+    const refresh = () => setTransactions(loadStoredTransactions());
+    window.addEventListener('storage', refresh);
+    window.addEventListener('transactions-updated', refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('transactions-updated', refresh);
+    };
+  }, []);
 
-    const matchSearch =
-      (trx.id || '').toLowerCase().includes(search.toLowerCase()) ||
-      (trx.pelanggan || '').toLowerCase().includes(search.toLowerCase()) ||
-      (trx.kendaraan || '').toLowerCase().includes(search.toLowerCase());
+  const getTrxDateObj = (trx) => {
+    if (trx?.isoDate) return parseDateSafe(trx.isoDate);
+    if (trx?.tanggalIso) return parseDateSafe(trx.tanggalIso);
+    if (trx?.tanggal === 'Hari Ini') return now;
+    if (trx?.tanggal === 'Kemarin') return yesterdayDate;
+    return parseDateSafe(trx?.tanggal);
+  };
 
-    const matchStatus = statusFilter === 'Semua' || trx.status === statusFilter;
-    const matchMethod =
-      methodFilter === 'Semua' ||
-      (trx.metode || '').toLowerCase().includes(methodFilter.toLowerCase());
+  const isSameCalendarDay = (d1, d2) => {
+    if (!d1 || !d2) return false;
+    return (
+      d1.getFullYear() === d2.getFullYear() &&
+      d1.getMonth() === d2.getMonth() &&
+      d1.getDate() === d2.getDate()
+    );
+  };
 
-    return matchSearch && matchStatus && matchMethod;
+  const filteredTransactions = useMemo(() => {
+    return transactions.filter((trx) => {
+      const trxDate = getTrxDateObj(trx);
+
+      // Kasir dibatasi transaksi hari ini
+      if (!isOwner) {
+        if (trx?.tanggal === 'Hari Ini') {
+          // lolos
+        } else if (!trxDate || !isSameCalendarDay(trxDate, now)) {
+          return false;
+        }
+      } else if (dateScope !== 'Semua') {
+        if (dateScope === 'Hari Ini') {
+          const isToday =
+            trx?.tanggal === 'Hari Ini' || (trxDate && isSameCalendarDay(trxDate, now));
+          if (!isToday) return false;
+        } else if (dateScope === 'Kemarin') {
+          const isYesterday =
+            trx?.tanggal === 'Kemarin' || (trxDate && isSameCalendarDay(trxDate, yesterdayDate));
+          if (!isYesterday) return false;
+        } else if (dateScope === 'Bulan Ini') {
+          if (!trxDate) return false;
+          const [yStr, mStr] = selectedMonth.split('-');
+          if (
+            trxDate.getFullYear() !== Number(yStr) ||
+            trxDate.getMonth() + 1 !== Number(mStr)
+          ) {
+            return false;
+          }
+        } else if (dateScope === 'Tahun Ini') {
+          if (!trxDate || trxDate.getFullYear() !== Number(selectedYear)) {
+            return false;
+          }
+        } else if (dateScope === 'Rentang') {
+          if (!trxDate) return false;
+          const trxKey = toInputDateString(trxDate);
+          if (startDate && trxKey < startDate) return false;
+          if (endDate && trxKey > endDate) return false;
+        }
+      }
+
+      const q = search.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        (trx.id || '').toLowerCase().includes(q) ||
+        (trx.fullId || '').toLowerCase().includes(q) ||
+        (trx.pelanggan || '').toLowerCase().includes(q) ||
+        (trx.kendaraan || '').toLowerCase().includes(q);
+
+      const matchStatus = statusFilter === 'Semua' || trx.status === statusFilter;
+      const matchMethod =
+        methodFilter === 'Semua' ||
+        (trx.metode || '').toLowerCase().includes(methodFilter.toLowerCase());
+
+      return matchSearch && matchStatus && matchMethod;
+    });
+  }, [
+    transactions,
+    isOwner,
+    dateScope,
+    selectedMonth,
+    selectedYear,
+    startDate,
+    endDate,
+    search,
+    statusFilter,
+    methodFilter,
+  ]);
+
+  const todayTransactions = transactions.filter((t) => {
+    const d = getTrxDateObj(t);
+    return t?.tanggal === 'Hari Ini' || (d && isSameCalendarDay(d, now));
   });
 
-  const todayTransactions = transactions.filter((t) => t.tanggal === 'Hari Ini');
   const todayRevenue = todayTransactions
     .filter((t) => t.status === 'Lunas')
     .reduce((sum, t) => sum + (Number(t.total) || 0), 0);
+
   const waitingPaymentCount = transactions.filter((t) => t.status === 'Menunggu').length;
 
+  const hasActiveFilter =
+    search.trim() !== '' ||
+    statusFilter !== 'Semua' ||
+    methodFilter !== 'Semua' ||
+    (isOwner && dateScope !== 'Semua');
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setStatusFilter('Semua');
+    setMethodFilter('Semua');
+    setDateScope(isOwner ? 'Semua' : 'Hari Ini');
+    setStartDate(todayStr);
+    setEndDate(todayStr);
+    setSelectedMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    setSelectedYear(String(now.getFullYear()));
+  };
+
   const handleShareWhatsApp = (nota) => {
-    const pesan = `Halo ${nota.pelanggan}, berikut rincian nota servis Anda di *Mandalika Motor* (${nota.fullId}):\nKendaraan: ${nota.kendaraan}\nTotal: *${formatRupiah(nota.total)}*\nStatus: *${nota.status.toUpperCase()}*\nTerima kasih sudah servis!`;
+    const notaCode = nota.fullId || nota.id;
+    const pesan = `Halo ${nota.pelanggan}, berikut rincian nota servis Anda di *Mandalika Motor* (${notaCode}):\nKendaraan: ${nota.kendaraan}\nTotal: *${formatRupiah(nota.total)}*\nStatus: *${(nota.status || '').toUpperCase()}*\nTerima kasih sudah servis!`;
     window.open(`https://wa.me/?text=${encodeURIComponent(pesan)}`, '_blank');
   };
 
@@ -91,67 +240,139 @@ export default function RiwayatTransaksi() {
       </div>
 
       {/* Bar Pencarian, Filter Status, Tanggal & Metode */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-64">
-            <Search size={16} className="absolute left-3.5 top-3 text-gray-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nota, pelanggan, plat"
-              className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm bg-white border border-gray-200 rounded-full focus:border-[#8C0000] outline-none"
-            />
+      <div className="space-y-2.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search size={16} className="absolute left-3.5 top-3 text-gray-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nota, pelanggan, plat"
+                className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm bg-white border border-gray-200 rounded-full focus:border-[#8C0000] outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {['Semua', 'Lunas', 'Menunggu', 'Dibatalkan'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
+                    statusFilter === st
+                      ? 'bg-[#260000] text-white'
+                      : 'bg-white text-[#260000] border border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {['Semua', 'Lunas', 'Menunggu', 'Dibatalkan'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
-                  statusFilter === st
-                    ? 'bg-[#260000] text-white'
-                    : 'bg-white text-[#260000] border border-gray-200 hover:bg-gray-50'
-                }`}
+          {/* Filter Tanggal & Metode */}
+          <div className="flex flex-wrap items-center gap-2">
+            {isOwner ? (
+              <CustomSelect
+                value={dateScope}
+                onChange={setDateScope}
+                options={dateFilterOptions}
+                icon={Calendar}
+                size="sm"
+                menuAlign="right"
+              />
+            ) : (
+              <div
+                title="Kasir hanya dapat melihat transaksi hari ini"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-extrabold text-[#260000]"
               >
-                {st}
-              </button>
-            ))}
-          </div>
-        </div>
+                <Calendar size={15} className="text-[#8C0000]" />
+                <span>{todayShort}</span>
+                <Lock size={12} className="text-gray-400" />
+              </div>
+            )}
 
-        {/* Filter Tanggal & Metode (Custom Dropdown Selaras Kategori) */}
-        <div className="flex flex-wrap items-center gap-2">
-          {isOwner ? (
             <CustomSelect
-              value={dateScope}
-              onChange={setDateScope}
-              options={dateFilterOptions}
-              icon={Calendar}
+              value={methodFilter}
+              onChange={setMethodFilter}
+              options={METHOD_FILTER_OPTIONS}
+              icon={Filter}
               size="sm"
               menuAlign="right"
             />
-          ) : (
-            <div
-              title="Kasir hanya dapat melihat transaksi hari ini"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-extrabold text-[#260000]"
-            >
-              <Calendar size={15} className="text-[#8C0000]" />
-              <span>{todayShort}</span>
-              <Lock size={12} className="text-gray-400" />
+
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#FFE100]/30 hover:bg-[#FFE100]/50 text-[#260000] text-xs font-bold transition cursor-pointer"
+              >
+                <RotateCcw size={13} className="text-[#8C0000]" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Panel Input Rentang Tanggal / Bulan / Tahun (Selaras CustomDatePicker & CustomSelect) */}
+        {isOwner &&
+          (dateScope === 'Rentang' ||
+            dateScope === 'Bulan Ini' ||
+            dateScope === 'Tahun Ini') && (
+            <div className="bg-white border border-[#260000]/12 rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3 text-xs">
+              {dateScope === 'Rentang' && (
+                <>
+                  <div className="flex items-center gap-2 font-semibold text-[#260000]">
+                    <span>Dari Tanggal:</span>
+                    <CustomDatePicker
+                      mode="date"
+                      value={startDate}
+                      maxDate={endDate || undefined}
+                      onChange={setStartDate}
+                      size="sm"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 font-semibold text-[#260000]">
+                    <span>Sampai Tanggal:</span>
+                    <CustomDatePicker
+                      mode="date"
+                      value={endDate}
+                      minDate={startDate || undefined}
+                      onChange={setEndDate}
+                      size="sm"
+                    />
+                  </div>
+                </>
+              )}
+
+              {dateScope === 'Bulan Ini' && (
+                <div className="flex items-center gap-2 font-semibold text-[#260000]">
+                  <span>Pilih Bulan &amp; Tahun:</span>
+                  <CustomDatePicker
+                    mode="month"
+                    value={selectedMonth}
+                    onChange={setSelectedMonth}
+                    size="sm"
+                  />
+                </div>
+              )}
+
+              {dateScope === 'Tahun Ini' && (
+                <div className="flex items-center gap-2 font-semibold text-[#260000]">
+                  <span>Tahun:</span>
+                  <div className="w-28">
+                    <CustomSelect
+                      value={selectedYear}
+                      onChange={setSelectedYear}
+                      options={YEAR_FILTER_OPTIONS}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           )}
-
-          <CustomSelect
-            value={methodFilter}
-            onChange={setMethodFilter}
-            options={METHOD_FILTER_OPTIONS}
-            icon={Filter}
-            size="sm"
-            menuAlign="right"
-          />
-        </div>
       </div>
 
       {/* 3 KARTU RINGKASAN ATAS */}
@@ -162,7 +383,9 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Total transaksi hari ini</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">{todayTransactions.length}</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">
+              {todayTransactions.length}
+            </p>
           </div>
         </div>
 
@@ -172,7 +395,9 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Pendapatan hari ini</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">{formatRupiah(todayRevenue)}</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">
+              {formatRupiah(todayRevenue)}
+            </p>
           </div>
         </div>
 
@@ -182,7 +407,9 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Menunggu pembayaran</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">{waitingPaymentCount}</p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">
+              {waitingPaymentCount}
+            </p>
           </div>
         </div>
       </div>
@@ -206,7 +433,9 @@ export default function RiwayatTransaksi() {
               {filteredTransactions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-xs text-gray-400 font-semibold">
-                    Belum ada riwayat transaksi.
+                    {hasActiveFilter
+                      ? 'Tidak ada transaksi yang cocok dengan filter yang dipilih.'
+                      : 'Belum ada riwayat transaksi.'}
                   </td>
                 </tr>
               ) : (
@@ -220,7 +449,7 @@ export default function RiwayatTransaksi() {
                       {trx.id}
                     </td>
                     <td className="py-3.5 px-3 text-xs text-gray-500 whitespace-nowrap">
-                      {trx.waktu}
+                      {trx.waktu || '-'}
                     </td>
                     <td className="py-3.5 px-3">
                       <p className="font-bold text-[#260000]">{trx.pelanggan}</p>
@@ -236,8 +465,8 @@ export default function RiwayatTransaksi() {
                           trx.status === 'Lunas'
                             ? 'bg-green-100 text-green-700'
                             : trx.status === 'Menunggu'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-red-100 text-red-700'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-red-100 text-red-700'
                         }`}
                       >
                         {trx.status}
@@ -278,7 +507,7 @@ export default function RiwayatTransaksi() {
         </div>
       </div>
 
-      {/* MODAL POP-OUT NOTA DIGITAL (TANPA BAGIAN MEKANIK) */}
+      {/* MODAL POP-OUT NOTA DIGITAL */}
       {selectedNota && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overflow-y-auto">
           <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden my-auto">
@@ -298,9 +527,10 @@ export default function RiwayatTransaksi() {
               <div className="flex items-start gap-2.5">
                 <div className="text-right">
                   <p className="text-[10px] font-bold text-[#FFE100] uppercase">Nota Digital</p>
-                  <p className="text-xs font-extrabold">{selectedNota.fullId}</p>
+                  <p className="text-xs font-extrabold">{selectedNota.fullId || selectedNota.id}</p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setSelectedNota(null)}
                   className="p-1.5 rounded-full bg-white text-[#8C0000] hover:bg-[#FFE100] hover:text-[#260000] transition cursor-pointer"
                 >
@@ -314,7 +544,7 @@ export default function RiwayatTransaksi() {
                 <div>
                   <p className="text-[11px] text-gray-400">Tanggal</p>
                   <p className="font-bold text-[#260000] mt-0.5">
-                    {todayShort} · {selectedNota.waktu}
+                    {selectedNota.tanggal || todayShort} · {selectedNota.waktu || '-'}
                   </p>
                 </div>
                 <div>
@@ -323,7 +553,7 @@ export default function RiwayatTransaksi() {
                 </div>
                 <div>
                   <p className="text-[11px] text-gray-400">Kasir</p>
-                  <p className="font-bold text-[#260000] mt-0.5">{selectedNota.kasir}</p>
+                  <p className="font-bold text-[#260000] mt-0.5">{selectedNota.kasir || '-'}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-gray-400">Kendaraan</p>
@@ -343,20 +573,21 @@ export default function RiwayatTransaksi() {
                   <span className="col-span-2 text-right">Jumlah</span>
                 </div>
                 <div className="divide-y divide-gray-100 px-3.5">
-                  {selectedNota.items.map((item, idx) => (
-                    <div key={idx} className="grid grid-cols-12 py-2.5 items-center">
-                      <span className="col-span-6 font-bold text-[#260000] pr-1">
-                        {item.deskripsi}
-                      </span>
-                      <span className="col-span-2 text-center text-gray-500">{item.qty}</span>
-                      <span className="col-span-2 text-right text-gray-500">
-                        {formatRupiah(item.harga)}
-                      </span>
-                      <span className="col-span-2 text-right font-extrabold text-[#260000]">
-                        {formatRupiah(item.harga * item.qty)}
-                      </span>
-                    </div>
-                  ))}
+                  {(selectedNota.items || []).map((item, idx) => {
+                    const desc = item.deskripsi || item.nama || '-';
+                    return (
+                      <div key={idx} className="grid grid-cols-12 py-2.5 items-center">
+                        <span className="col-span-6 font-bold text-[#260000] pr-1">{desc}</span>
+                        <span className="col-span-2 text-center text-gray-500">{item.qty}</span>
+                        <span className="col-span-2 text-right text-gray-500">
+                          {formatRupiah(item.harga)}
+                        </span>
+                        <span className="col-span-2 text-right font-extrabold text-[#260000]">
+                          {formatRupiah(item.harga * item.qty)}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -366,8 +597,8 @@ export default function RiwayatTransaksi() {
                     selectedNota.status === 'Lunas'
                       ? 'border-[#16D629] text-[#16D629]'
                       : selectedNota.status === 'Menunggu'
-                        ? 'border-amber-500 text-amber-600'
-                        : 'border-red-600 text-red-600'
+                      ? 'border-amber-500 text-amber-600'
+                      : 'border-red-600 text-red-600'
                   }`}
                 >
                   {selectedNota.status}
@@ -393,14 +624,14 @@ export default function RiwayatTransaksi() {
                       <div className="flex justify-between text-gray-500 pl-6 pt-0.5">
                         <span>Tunai diterima</span>
                         <span className="font-bold text-[#260000]">
-                          {formatRupiah(selectedNota.tunaiDiterima)}
+                          {formatRupiah(selectedNota.tunaiDiterima || 0)}
                         </span>
                       </div>
                       <div className="flex justify-between text-gray-500 pl-6">
                         <span>Kembalian</span>
                         <span className="font-bold text-[#260000]">
                           {formatRupiah(
-                            Math.max(0, selectedNota.tunaiDiterima - selectedNota.total)
+                            Math.max(0, (selectedNota.tunaiDiterima || 0) - selectedNota.total)
                           )}
                         </span>
                       </div>
@@ -417,7 +648,7 @@ export default function RiwayatTransaksi() {
                   <div>
                     <p className="font-bold text-[#260000]">Scan untuk verifikasi nota</p>
                     <p className="text-[10px] text-gray-400">
-                      mandalika.id/nota/{selectedNota.fullId.replace('#', '')}
+                      mandalika.id/nota/{(selectedNota.fullId || selectedNota.id).replace('#', '')}
                     </p>
                   </div>
                 </div>

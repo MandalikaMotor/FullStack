@@ -1,6 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Check, Plus, Pencil, Trash2, X } from 'lucide-react';
 
+const getOptValue = (opt) =>
+  typeof opt === 'object' && opt !== null ? opt.value : opt;
+
+const getOptLabel = (opt) =>
+  typeof opt === 'object' && opt !== null ? opt.label ?? opt.value : opt;
+
 export default function CustomSelect({
   value,
   onChange,
@@ -35,6 +41,11 @@ export default function CustomSelect({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const selectedOptionObj = options.find((opt) => getOptValue(opt) === value);
+  const displayLabel = selectedOptionObj
+    ? getOptLabel(selectedOptionObj)
+    : value || 'Pilih kategori';
+
   const handleSaveNew = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -53,26 +64,29 @@ export default function CustomSelect({
   const handleStartRename = (e, opt) => {
     e.preventDefault();
     e.stopPropagation();
+    const optVal = getOptValue(opt);
     setIsAdding(false);
     setDeletingOpt(null);
-    setRenamingOpt(opt);
-    setRenameText(opt);
+    setRenamingOpt(optVal);
+    setRenameText(String(optVal));
   };
 
   const handleStartDelete = (e, opt) => {
     e.preventDefault();
     e.stopPropagation();
+    const optVal = getOptValue(opt);
     setIsAdding(false);
     setRenamingOpt(null);
     setRenameText('');
-    setDeletingOpt(opt);
+    setDeletingOpt(optVal);
   };
 
   const handleConfirmDelete = (e, opt) => {
     e.preventDefault();
     e.stopPropagation();
+    const optVal = getOptValue(opt);
     if (onDeleteOption) {
-      onDeleteOption(opt);
+      onDeleteOption(optVal);
     }
     setDeletingOpt(null);
   };
@@ -83,15 +97,15 @@ export default function CustomSelect({
     setDeletingOpt(null);
   };
 
-  const handleSaveRename = (e, oldOpt) => {
+  const handleSaveRename = (e, oldOptVal) => {
     e.preventDefault();
     e.stopPropagation();
     const trimmed = renameText.trim();
     if (!trimmed) return;
 
-    if (trimmed !== oldOpt && onRenameOption) {
-      onRenameOption(oldOpt, trimmed);
-    } else if (trimmed === oldOpt && value === oldOpt) {
+    if (trimmed !== oldOptVal && onRenameOption) {
+      onRenameOption(oldOptVal, trimmed);
+    } else if (trimmed === oldOptVal && value === oldOptVal) {
       onChange(trimmed);
     }
 
@@ -120,7 +134,7 @@ export default function CustomSelect({
         }}
         className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-[#FBF8F8] border border-gray-200 hover:border-[#8C0000]/40 rounded-xl font-bold text-[#260000] flex items-center justify-between gap-2 transition cursor-pointer outline-none focus:ring-2 focus:ring-[#8C0000]/25"
       >
-        <span className="truncate">{value || 'Pilih kategori'}</span>
+        <span className="truncate">{displayLabel}</span>
         <ChevronDown
           size={16}
           className={`text-[#8C0000] shrink-0 transition-transform duration-150 ${
@@ -140,13 +154,15 @@ export default function CustomSelect({
             </div>
           ) : (
             options.map((opt) => {
-              const isSelected = opt === value;
-              const isEditingThis = renamingOpt === opt;
-              const isDeletingThis = deletingOpt === opt;
+              const optVal = getOptValue(opt);
+              const optLabel = getOptLabel(opt);
+              const isSelected = optVal === value;
+              const isEditingThis = renamingOpt === optVal;
+              const isDeletingThis = deletingOpt === optVal;
 
               return (
                 <div
-                  key={opt}
+                  key={String(optVal)}
                   className={`px-3.5 py-2 text-xs sm:text-sm flex items-center justify-between gap-2 transition ${
                     isSelected && !isEditingThis && !isDeletingThis
                       ? 'bg-[#FFE100] text-[#260000] font-extrabold'
@@ -157,7 +173,7 @@ export default function CustomSelect({
                 >
                   {isEditingThis ? (
                     <form
-                      onSubmit={(e) => handleSaveRename(e, opt)}
+                      onSubmit={(e) => handleSaveRename(e, optVal)}
                       onClick={(e) => e.stopPropagation()}
                       className="flex items-center gap-1.5 w-full"
                     >
@@ -192,12 +208,12 @@ export default function CustomSelect({
                       className="flex items-center justify-between gap-1.5 w-full"
                     >
                       <span className="text-xs font-bold text-red-700 truncate">
-                        Hapus &quot;{opt}&quot;?
+                        Hapus &quot;{optLabel}&quot;?
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={(e) => handleConfirmDelete(e, opt)}
+                          onClick={(e) => handleConfirmDelete(e, optVal)}
                           className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold transition cursor-pointer outline-none"
                         >
                           Hapus
@@ -217,20 +233,20 @@ export default function CustomSelect({
                       <button
                         type="button"
                         onClick={() => {
-                          onChange(opt);
+                          onChange(optVal);
                           setIsOpen(false);
                         }}
                         className="flex-1 text-left truncate cursor-pointer outline-none"
                       >
-                        {opt}
+                        {optLabel}
                       </button>
 
                       <div className="flex items-center gap-1 shrink-0">
                         {onRenameOption && (
                           <button
                             type="button"
-                            title={`Ubah nama kategori "${opt}"`}
-                            onClick={(e) => handleStartRename(e, opt)}
+                            title={`Ubah nama kategori "${optLabel}"`}
+                            onClick={(e) => handleStartRename(e, optVal)}
                             className="p-1 rounded-md text-[#260000]/60 hover:text-[#8C0000] hover:bg-black/5 transition cursor-pointer outline-none"
                           >
                             <Pencil size={13} />
@@ -239,8 +255,8 @@ export default function CustomSelect({
                         {onDeleteOption && (
                           <button
                             type="button"
-                            title={`Hapus kategori "${opt}"`}
-                            onClick={(e) => handleStartDelete(e, opt)}
+                            title={`Hapus kategori "${optLabel}"`}
+                            onClick={(e) => handleStartDelete(e, optVal)}
                             className="p-1 rounded-md text-[#260000]/60 hover:text-red-600 hover:bg-red-50 transition cursor-pointer outline-none"
                           >
                             <Trash2 size={13} />

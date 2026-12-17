@@ -19,10 +19,12 @@ import {
   Sparkles,
   History,
   UserCheck,
+  Loader2,
 } from 'lucide-react';
 import { getSpareparts, deductSparepartsStock } from '../../utils/sparepartStore';
 import { formatRupiah } from '../../utils/formatRupiah';
 import { getMarketBasketRecommendations } from '../../utils/marketBasketRules';
+import FailureBanner from '../../components/FailureBanner';
 
 const CATEGORY_STORAGE_KEY = 'mandalika_sparepart_categories_v1';
 const CUSTOMER_HISTORY_KEY = 'mandalika_customer_history_v1';
@@ -113,7 +115,6 @@ function saveCustomerToHistory({ nama, noHp, motor, platNomor }) {
   return capped;
 }
 
-// Komponen Gambar QRIS Visual Presisi Tinggi untuk Layar Pelanggan
 function QrisVisualMatrix({ seedCode }) {
   const hash = seedCode
     .split('')
@@ -192,36 +193,45 @@ export default function TransaksiKasir() {
     }
   });
 
-  // Riwayat pembeli yang pernah servis di bengkel
   const [customerHistory, setCustomerHistory] = useState(() => loadCustomerHistory());
   const [activeSuggestField, setActiveSuggestField] = useState(null);
   const [selectedHistoryBadge, setSelectedHistoryBadge] = useState(null);
   const customerBoxRef = useRef(null);
 
-  // State Expand ke Bawah untuk Suku Cadang
   const [isPartExpanded, setIsPartExpanded] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [searchItem, setSearchItem] = useState('');
 
-  // Input Jasa Servis Manual
   const [serviceName, setServiceName] = useState('');
   const [servicePrice, setServicePrice] = useState('');
 
-  // Data Pelanggan & Kendaraan (tanpa mekanik)
   const [pelanggan, setPelanggan] = useState('');
   const [noHp, setNoHp] = useState('');
   const [motor, setMotor] = useState('');
   const [platNomor, setPlatNomor] = useState('');
 
-  // Keranjang Nota, Konfirmasi, Modal Scan QRIS & Pembayaran Berhasil
   const [cart, setCart] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState('QRIS');
   const [cashReceived, setCashReceived] = useState('');
   const [pendingConfirmation, setPendingConfirmation] = useState(null);
   const [qrisModalData, setQrisModalData] = useState(null);
   const [qrisSecondsLeft, setQrisSecondsLeft] = useState(300);
+  const [processingModalData, setProcessingModalData] = useState(null);
+  const [processingStep, setProcessingStep] = useState('processing');
   const [receiptNota, setReceiptNota] = useState(null);
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
+  const [paymentFailed, setPaymentFailed] = useState(null);
+
+  const triggerPaymentFailure = ({ mode, code, title, message }) => {
+    setQrisModalData(null);
+    setProcessingModalData(null);
+    setPaymentFailed({
+      mode: mode || 'QRIS',
+      code: code || 'ERR_PAYMENT_FAILED',
+      title: title || 'Pembayaran Gagal',
+      message: message || 'Transaksi tidak berhasil diproses.',
+    });
+  };
 
   const loadParts = () => {
     try {
@@ -256,11 +266,44 @@ export default function TransaksiKasir() {
 
   useEffect(() => {
     if (!qrisModalData) return undefined;
+    if (qrisSecondsLeft <= 0) {
+      triggerPaymentFailure({
+        mode: 'QRIS',
+        code: 'ERR_QRIS_EXPIRED',
+        title: 'Pembayaran QRIS Kedaluwarsa',
+        message: 'Waktu pembayaran QRIS (05:00) telah habis sebelum pembayaran dikonfirmasi.',
+      });
+      return undefined;
+    }
     const timer = setInterval(() => {
       setQrisSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
-  }, [qrisModalData]);
+  }, [qrisModalData, qrisSecondsLeft]);
+
+  useEffect(() => {
+    if (!processingModalData) {
+      setProcessingStep('processing');
+      return undefined;
+    }
+
+    setProcessingStep('processing');
+
+    const verifyTimer = setTimeout(() => {
+      setProcessingStep('verifying');
+    }, 1200);
+
+    const finishTimer = setTimeout(() => {
+      const trxToFinish = processingModalData;
+      setProcessingModalData(null);
+      finalizeTransaction(trxToFinish);
+    }, 2600);
+
+    return () => {
+      clearTimeout(verifyTimer);
+      clearTimeout(finishTimer);
+    };
+  }, [processingModalData]);
 
   const formatCountdown = (secs) => {
     const mins = String(Math.floor(secs / 60)).padStart(2, '0');
@@ -268,7 +311,6 @@ export default function TransaksiKasir() {
     return `${mins}:${remSecs}`;
   };
 
-  // Cari riwayat pembeli sesuai field yang sedang diketik
   const customerSuggestions = useMemo(() => {
     if (!activeSuggestField) return [];
     const keyword =
@@ -302,13 +344,11 @@ export default function TransaksiKasir() {
     setActiveSuggestField(null);
   };
 
-  // Rekomendasi Market Basket Analysis otomatis berdasarkan item di nota
   const basketRecommendations = useMemo(
     () => getMarketBasketRecommendations(cart, spareparts, 3),
     [cart, spareparts]
   );
 
-  // Tambah Jasa Servis Manual ke Nota
   const handleAddManualService = () => {
     const trimmedName = serviceName.trim();
     const numericPrice = Number(servicePrice);
@@ -328,7 +368,6 @@ export default function TransaksiKasir() {
     setServicePrice('');
   };
 
-  // Tambah Suku Cadang ke Nota
   const addPartToCart = (part) => {
     if (part.stok <= 0) return;
 
@@ -377,11 +416,11 @@ export default function TransaksiKasir() {
   const kembalian =
     paymentMethod === 'Tunai' ? Math.max(0, (Number(cashReceived) || 0) - subtotal) : 0;
 
-  // Tahap 1: Buka pop-out konfirmasi pembayaran
   const handleOpenConfirmation = (e) => {
     e.preventDefault();
     if (cart.length === 0) return;
 
+    setPaymentFailed(null);
     const now = new Date();
     const randomNum = String(Math.floor(100 + Math.random() * 900));
     const notaCode = `MM-${now.getMonth() + 1}${now.getDate()}-${randomNum}`;
@@ -410,7 +449,6 @@ export default function TransaksiKasir() {
     });
   };
 
-  // Finalisasi transaksi setelah lunas + simpan ke riwayat pembeli
   const finalizeTransaction = (trxData) => {
     try {
       const usedParts = trxData.items
@@ -438,6 +476,8 @@ export default function TransaksiKasir() {
     setReceiptNota(trxData);
     setQrisModalData(null);
     setPendingConfirmation(null);
+    setProcessingModalData(null);
+    setPaymentFailed(null);
     setShowSuccessPopup(true);
 
     setCart([]);
@@ -449,7 +489,12 @@ export default function TransaksiKasir() {
     setSelectedHistoryBadge(null);
   };
 
-  // Tahap 2: Jika QRIS, buka layar Scan QRIS untuk pelanggan
+  const startPaymentProcessing = (trxData) => {
+    setQrisModalData(null);
+    setPendingConfirmation(null);
+    setProcessingModalData(trxData);
+  };
+
   const handleConfirmPayment = () => {
     if (!pendingConfirmation) return;
 
@@ -457,6 +502,11 @@ export default function TransaksiKasir() {
       setQrisSecondsLeft(300);
       setQrisModalData(pendingConfirmation);
       setPendingConfirmation(null);
+      return;
+    }
+
+    if (pendingConfirmation.metode === 'VA BCA') {
+      startPaymentProcessing(pendingConfirmation);
       return;
     }
 
@@ -538,10 +588,42 @@ export default function TransaksiKasir() {
         </p>
       </div>
 
+      <FailureBanner
+        visible={Boolean(paymentFailed)}
+        badge={paymentFailed?.mode === 'QRIS' ? 'QRIS GAGAL' : 'VA GAGAL'}
+        code={paymentFailed?.code}
+        title={paymentFailed?.title || 'Pembayaran Gagal'}
+        message={paymentFailed?.message || ''}
+        retryLabel={paymentFailed?.mode === 'QRIS' ? 'Buat Ulang QRIS' : 'Coba VA Lagi'}
+        onRetry={() => {
+          const failedMode = paymentFailed?.mode;
+          setPaymentFailed(null);
+          if (failedMode === 'QRIS' && subtotal > 0) {
+            setQrisSecondsLeft(300);
+            setQrisModalData({
+              nota: `MM-RETRY-${Date.now().toString().slice(-4)}`,
+              pelanggan: pelanggan.trim() || 'Pelanggan Umum',
+              subtotal,
+            });
+          } else if (failedMode === 'VA BCA' && subtotal > 0) {
+            setProcessingModalData({
+              nota: `MM-RETRY-${Date.now().toString().slice(-4)}`,
+              pelanggan: pelanggan.trim() || 'Pelanggan Umum',
+              metode: 'VA BCA',
+              subtotal,
+            });
+          }
+        }}
+        secondaryLabel="Bayar Tunai"
+        onSecondary={() => {
+          setPaymentFailed(null);
+          setPaymentMethod('Tunai');
+        }}
+        onDismiss={() => setPaymentFailed(null)}
+      />
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* KOLOM KIRI: DATA KENDARAAN + JASA MANUAL + EXPAND SUKU CADANG */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Kartu Data Pelanggan & Kendaraan dengan Riwayat Otomatis */}
           <div
             ref={customerBoxRef}
             className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-visible transition-all duration-200"
@@ -642,7 +724,6 @@ export default function TransaksiKasir() {
             </div>
           </div>
 
-          {/* Kartu Input Jasa Servis Manual (Diisi Kasir) */}
           <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden transition-all duration-200">
             <div className="px-5 py-3.5 border-b border-[#260000]/10 flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[#8C0000] text-[#FFE100] flex items-center justify-center shrink-0">
@@ -712,7 +793,6 @@ export default function TransaksiKasir() {
             </div>
           </div>
 
-          {/* Kartu Suku Cadang Gudang (EXPAND KE BAWAH) */}
           <div className="bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden transition-all duration-200">
             <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -847,7 +927,6 @@ export default function TransaksiKasir() {
           </div>
         </div>
 
-        {/* KOLOM KANAN: RINCIAN NOTA, REKOMENDASI MARKET BASKET & PEMBAYARAN */}
         <form
           onSubmit={handleOpenConfirmation}
           className="lg:col-span-5 bg-white rounded-xl border border-[#260000]/12 shadow-2xs overflow-hidden transition-all duration-200"
@@ -923,7 +1002,6 @@ export default function TransaksiKasir() {
               </div>
             )}
 
-            {/* PANEL REKOMENDASI MARKET BASKET ANALYSIS */}
             {basketRecommendations.length > 0 && (
               <div className="p-3.5 rounded-lg bg-[#FFE100]/20 border border-[#8C0000]/25 space-y-2.5 transition-all duration-200">
                 <div className="flex items-center justify-between gap-2">
@@ -986,7 +1064,6 @@ export default function TransaksiKasir() {
               </div>
             )}
 
-            {/* Pilihan Metode Pembayaran */}
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-[#260000]">
                 Metode Pembayaran
@@ -1039,7 +1116,6 @@ export default function TransaksiKasir() {
               </div>
             )}
 
-            {/* Total & Tombol Proses */}
             <div className="pt-3.5 border-t border-[#260000]/10 space-y-3">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-xs font-semibold text-[#260000]/65">Total Tagihan</span>
@@ -1060,7 +1136,6 @@ export default function TransaksiKasir() {
         </form>
       </div>
 
-      {/* POP-OUT KONFIRMASI PEMBAYARAN */}
       {pendingConfirmation && (
         <div
           className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
@@ -1165,6 +1240,8 @@ export default function TransaksiKasir() {
                 >
                   {pendingConfirmation.metode === 'QRIS'
                     ? 'Tampilkan Kode QRIS'
+                    : pendingConfirmation.metode === 'VA BCA'
+                    ? 'Verifikasi Virtual Account'
                     : 'Ya, Konfirmasi Pembayaran'}
                 </button>
               </div>
@@ -1173,7 +1250,6 @@ export default function TransaksiKasir() {
         </div>
       )}
 
-      {/* TAMPILAN SCAN QRIS UNTUK PELANGGAN (SELARAS BRANDING MANDALIKA MOTOR) */}
       {qrisModalData && (
         <div
           className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
@@ -1267,7 +1343,7 @@ export default function TransaksiKasir() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => finalizeTransaction(qrisModalData)}
+                  onClick={() => startPaymentProcessing(qrisModalData)}
                   className="flex-2 h-9 px-3 rounded-lg bg-[#FFE100] hover:bg-[#f2d500] active:scale-[0.98] text-[#260000] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 shadow-2xs transition-all duration-150 cursor-pointer outline-none"
                 >
                   <CheckCircle2 size={14} />
@@ -1279,7 +1355,95 @@ export default function TransaksiKasir() {
         </div>
       )}
 
-      {/* POP-OUT NOTIFIKASI PEMBAYARAN BERHASIL & STRUK */}
+      {processingModalData && (
+        <div
+          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="proses-pembayaran-title"
+        >
+          <div
+            style={MODAL_SHADOW_STYLE}
+            className="animate-modal-panel w-full max-w-sm rounded-3xl bg-[#260000] overflow-hidden outline-none"
+          >
+            <div className="bg-[#260000] text-white px-5 py-4 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#FFE100]/15 text-[#FFE100] flex items-center justify-center shrink-0">
+                {processingModalData.metode === 'QRIS' ? (
+                  <QrCode size={18} />
+                ) : (
+                  <Building2 size={18} />
+                )}
+              </div>
+              <div>
+                <h3 id="proses-pembayaran-title" className="font-extrabold text-sm">
+                  {processingModalData.metode === 'QRIS'
+                    ? 'Verifikasi Pembayaran QRIS'
+                    : 'Verifikasi Virtual Account'}
+                </h3>
+                <p className="text-[11px] text-[#FFE100] font-semibold">
+                  No. Nota: {processingModalData.nota}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-t-3xl p-6 text-center space-y-4">
+              <div className="mx-auto w-16 h-16 rounded-full bg-[#8C0000]/10 flex items-center justify-center">
+                <Loader2 size={36} className="text-[#8C0000] animate-spin" />
+              </div>
+
+              <div>
+                <h4 className="text-base font-extrabold text-[#260000]">
+                  {processingStep === 'processing'
+                    ? 'Memproses Pembayaran...'
+                    : 'Memverifikasi Transaksi...'}
+                </h4>
+                <p className="text-xs text-[#260000]/65 mt-1">
+                  {processingStep === 'processing'
+                    ? `Menghubungkan ke layanan ${
+                        processingModalData.metode === 'QRIS'
+                          ? 'QRIS'
+                          : 'BCA Virtual Account'
+                      }`
+                    : 'Mengecek status pelunasan dari Payment Gateway'}
+                </p>
+              </div>
+
+              <div className="h-2 w-full rounded-full bg-[#F4F5F7] overflow-hidden">
+                <div
+                  className={`h-full rounded-full bg-[#8C0000] transition-all duration-700 ${
+                    processingStep === 'processing' ? 'w-1/2' : 'w-5/6'
+                  }`}
+                />
+              </div>
+
+              <div className="bg-[#F4F5F7] border border-[#260000]/12 p-3.5 rounded-xl text-left text-xs space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-[#260000]/65">Pelanggan</span>
+                  <span className="font-bold text-[#260000]">{processingModalData.pelanggan}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#260000]/65">Metode</span>
+                  <span className="font-bold text-[#8C0000]">
+                    {processingModalData.metode === 'QRIS' ? 'QRIS' : 'BCA Virtual Account'}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-[#260000]/10 pt-1.5">
+                  <span className="text-[#260000]/65 font-semibold">Total Tagihan</span>
+                  <span className="font-extrabold text-[#8C0000] tabular-nums">
+                    {formatRupiah(processingModalData.subtotal)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#260000]/50 font-medium">
+                <ShieldCheck size={13} className="text-[#8C0000]" />
+                <span>Mohon tunggu sebentar, jangan tutup halaman ini</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showSuccessPopup && receiptNota && (
         <div
           className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
