@@ -15,6 +15,7 @@ const reportRoutes = require('./routes/reportRoutes');
 const ocrRoutes = require('./routes/ocrRoutes');
 const anomalyRoutes = require('./routes/anomalyRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
+const marketBasketRoutes = require('./routes/marketBasketRoutes');
 
 const app = express();
 
@@ -58,6 +59,9 @@ app.use('/api/ocr', ocrRoutes);
 
 // Route deteksi anomali
 app.use('/api/anomalies', anomalyRoutes);
+
+// Route AI Market Basket
+app.use('/api/market-basket', marketBasketRoutes);
 
 // Route pengaturan bengkel
 app.use('/api/settings', settingsRoutes);
