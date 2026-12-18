@@ -17,38 +17,89 @@ import CustomSelect from '../../components/CustomSelect';
 import FailureBanner from '../../components/FailureBanner';
 
 const OCR_HISTORY_STORAGE_KEY = 'mandalika_ocr_transactions_v1';
+const TRANSACTIONS_STORAGE_KEY = 'mandalika_transactions_v1';
 const PAYMENT_OPTIONS = ['Tunai', 'QRIS', 'VA BCA', 'VA Mandiri'];
 
+function parsePriceValue(raw) {
+  const cleaned = String(raw || '')
+    .replace(/rp/gi, '')
+    .replace(/[^\d.,]/g, '')
+    .trim();
+  if (!cleaned) return 0;
+
+  if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
+    return Number(cleaned.replace(/[.,]/g, '')) || 0;
+  }
+  const normalized = cleaned.replace(/,/g, '.');
+  const num = Number(normalized);
+  if (!Number.isFinite(num)) return 0;
+  return num < 1000 ? Math.round(num * 1000) : Math.round(num);
+}
+
 function parseRawOcrText(rawText) {
-  const lines = rawText
-    .split('\n')
+  const text = typeof rawText === 'string' ? rawText : '';
+  const lines = text
+    .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const notaMatch = rawText.match(/(MM-[A-Z0-9-]+)/i);
-  const platMatch = rawText.match(/\b([A-Z]{1,2}\s?\d{3,4}\s?[A-Z]{1,3})\b/);
-  const pelangganLine = lines.find((l) => /pelanggan|nama/i.test(l));
+  const notaMatch = text.match(/(?:nota|inv|no\.?|mm)[-:\s#]*([A-Z0-9-]{3,})/i);
+  const platMatch = text.match(/\b([A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3})\b/);
+  const pelangganLine = lines.find((l) => /(pelanggan|nama|cust|pembeli)/i.test(l));
   const pelanggan = pelangganLine
-    ? pelangganLine.replace(/.*(pelanggan|nama)\s*[:=-]?\s*/i, '').trim()
+    ? pelangganLine.replace(/.*(pelanggan|nama|cust|pembeli)\s*[:=-]?\s*/i, '').trim()
     : '';
 
   const extractedItems = [];
+  let fallbackTotal = 0;
+
   lines.forEach((line, idx) => {
-    const priceMatch = line.match(/(.+?)\s+(?:Rp\.?\s*)?(\d{2,3}(?:[.,]\d{3})+|\d{5,7})$/i);
-    if (priceMatch && !/total|subtotal|kembalian|tunai/i.test(priceMatch[1])) {
-      const cleanName = priceMatch[1].replace(/^[-•*\d.)\s]+/, '').trim();
-      const cleanPrice = Number(priceMatch[2].replace(/[.,]/g, ''));
-      if (cleanName && cleanPrice > 0) {
+    const isTotalLine = /^(total|subtotal|grand\s*total|bayar|kembalian|tunai|kembali)\b/i.test(
+      line
+    );
+    const priceMatches = [...line.matchAll(/(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{4,8})/gi)];
+
+    if (isTotalLine && priceMatches.length > 0) {
+      const lastPrice = parsePriceValue(priceMatches[priceMatches.length - 1][1]);
+      if (lastPrice > fallbackTotal) fallbackTotal = lastPrice;
+      return;
+    }
+
+    if (priceMatches.length > 0) {
+      const lastMatch = priceMatches[priceMatches.length - 1];
+      const price = parsePriceValue(lastMatch[1]);
+      const beforePrice = line.slice(0, lastMatch.index).trim();
+      const qtyMatch = beforePrice.match(/\b(\d+)\s*[x*]\s*$/i);
+      const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+      const cleanName = beforePrice
+        .replace(/\b(\d+)\s*[x*]\s*$/i, '')
+        .replace(/^[-•*\d.)\s]+/, '')
+        .replace(/[:=-]+$/, '')
+        .trim();
+
+      if (price > 0) {
         extractedItems.push({
           id: `OCR-ITEM-${Date.now()}-${idx}`,
-          type: /servis|jasa|setel|tune|ganti oli/i.test(cleanName) ? 'servis' : 'part',
-          nama: cleanName,
-          qty: 1,
-          harga: cleanPrice,
+          type: /servis|jasa|setel|tune|ganti oli|cvt|bongkar/i.test(cleanName || line)
+            ? 'servis'
+            : 'part',
+          nama: cleanName || `Item Nota #${idx + 1}`,
+          qty,
+          harga: qty > 1 ? Math.max(1, Math.round(price / qty)) : price,
         });
       }
     }
   });
+
+  if (extractedItems.length === 0 && fallbackTotal > 0) {
+    extractedItems.push({
+      id: `OCR-ITEM-${Date.now()}-total`,
+      type: 'servis',
+      nama: 'Total Nota Terbaca OCR',
+      qty: 1,
+      harga: fallbackTotal,
+    });
+  }
 
   return {
     notaAsli: notaMatch ? notaMatch[1].toUpperCase() : '',
@@ -57,20 +108,73 @@ function parseRawOcrText(rawText) {
     motor: '',
     platNomor: platMatch ? platMatch[1].toUpperCase() : '',
     mekanik: '',
-    metode: /qris/i.test(rawText) ? 'QRIS' : /va|transfer/i.test(rawText) ? 'VA BCA' : 'Tunai',
+    metode: /qris/i.test(text) ? 'QRIS' : /va|transfer|bca|mandiri/i.test(text) ? 'VA BCA' : 'Tunai',
     items: extractedItems,
+  };
+}
+
+function normalizeBackendOcrPayload(payload, fallbackRawText = '') {
+  if (!payload) return parseRawOcrText(fallbackRawText);
+
+  if (typeof payload === 'string') {
+    return parseRawOcrText(payload);
+  }
+
+  const data = payload.data || payload;
+  const rawText =
+    data.rawText || data.raw_text || data.text || data.ocrText || fallbackRawText || '';
+  const parsedFromText = parseRawOcrText(rawText);
+
+  const rawItems = Array.isArray(data.items)
+    ? data.items
+    : Array.isArray(data.lines)
+    ? data.lines
+    : [];
+
+  const normalizedItems = rawItems
+    .map((it, idx) => {
+      const nama = it?.nama || it?.name || it?.deskripsi || it?.item || '';
+      const qty = Math.max(1, Number(it?.qty ?? it?.quantity ?? 1) || 1);
+      const harga = parsePriceValue(it?.harga ?? it?.price ?? it?.total ?? it?.amount ?? 0);
+      if (!nama && harga <= 0) return null;
+      return {
+        id: it?.id || `OCR-API-${Date.now()}-${idx}`,
+        type: it?.type === 'part' || it?.type === 'servis' ? it.type : 'servis',
+        nama: nama || `Item #${idx + 1}`,
+        qty,
+        harga,
+      };
+    })
+    .filter(Boolean);
+
+  const items = normalizedItems.length > 0 ? normalizedItems : parsedFromText.items;
+  if (items.length === 0 && parsePriceValue(data.total ?? data.totalAmount) > 0) {
+    items.push({
+      id: `OCR-TOTAL-${Date.now()}`,
+      type: 'servis',
+      nama: 'Total Nota Hasil OCR',
+      qty: 1,
+      harga: parsePriceValue(data.total ?? data.totalAmount),
+    });
+  }
+
+  return {
+    notaAsli: data.notaAsli || data.nota || data.invoice || parsedFromText.notaAsli || '',
+    tanggalNota: data.tanggalNota || data.tanggal || parsedFromText.tanggalNota,
+    pelanggan: data.pelanggan || data.customer || parsedFromText.pelanggan || '',
+    motor: data.motor || data.kendaraan || parsedFromText.motor || '',
+    platNomor: data.platNomor || data.plat || parsedFromText.platNomor || '',
+    mekanik: data.mekanik || parsedFromText.mekanik || '',
+    metode: data.metode || data.paymentMethod || parsedFromText.metode || 'Tunai',
+    items,
+    rawText,
   };
 }
 
 export default function OcrNotaKasir() {
   const user = (() => {
     try {
-      return (
-        JSON.parse(localStorage.getItem('user')) || {
-          name: 'Kasir',
-          role: 'kasir',
-        }
-      );
+      return JSON.parse(localStorage.getItem('user')) || { name: 'Kasir', role: 'kasir' };
     } catch {
       return { name: 'Kasir', role: 'kasir' };
     }
@@ -116,6 +220,19 @@ export default function OcrNotaKasir() {
     console.warn('[OCR FAILED]', customCode, customMessage);
   };
 
+  const applyParsedResult = (parsed) => {
+    setRawOcrText(parsed.rawText || '');
+    setNotaAsli(parsed.notaAsli || '');
+    setTanggalNota(parsed.tanggalNota || new Date().toISOString().split('T')[0]);
+    setPelanggan(parsed.pelanggan || '');
+    setMotor(parsed.motor || '');
+    setPlatNomor(parsed.platNomor || '');
+    setMekanik(parsed.mekanik || '');
+    setMetode(parsed.metode || 'Tunai');
+    setItems(Array.isArray(parsed.items) ? parsed.items : []);
+    setScanDone(true);
+  };
+
   const handleFileChange = (file) => {
     if (!file || !file.type.startsWith('image/')) return;
     setSelectedFile(file);
@@ -143,6 +260,24 @@ export default function OcrNotaKasir() {
     }, 220);
 
     try {
+      const apiBase = import.meta.env?.VITE_API_URL || '';
+      if (apiBase && selectedFile) {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+        const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/ocr/nota`, {
+          method: 'POST',
+          body: formData,
+        });
+        if (res.ok) {
+          const payload = await res.json();
+          clearInterval(progressTimer);
+          setScanProgress(100);
+          const parsed = normalizeBackendOcrPayload(payload);
+          applyParsedResult({ ...parsed, rawText: parsed.rawText || JSON.stringify(payload, null, 2) });
+          return;
+        }
+      }
+
       const tesseractModule = await import(/* @vite-ignore */ 'tesseract.js');
       const worker = await tesseractModule.createWorker('ind+eng');
       const result = await worker.recognize(previewUrl);
@@ -157,16 +292,7 @@ export default function OcrNotaKasir() {
       }
 
       const parsed = parseRawOcrText(detectedText);
-      setRawOcrText(detectedText);
-      setNotaAsli(parsed.notaAsli);
-      setTanggalNota(parsed.tanggalNota);
-      setPelanggan(parsed.pelanggan);
-      setMotor(parsed.motor);
-      setPlatNomor(parsed.platNomor);
-      setMekanik(parsed.mekanik);
-      setMetode(parsed.metode);
-      setItems(parsed.items);
-      setScanDone(true);
+      applyParsedResult({ ...parsed, rawText: detectedText });
     } catch (err) {
       clearInterval(progressTimer);
       triggerOcrFailure(err?.message || 'Gagal membaca teks nota');
@@ -181,7 +307,8 @@ export default function OcrNotaKasir() {
         it.id === id
           ? {
               ...it,
-              [field]: field === 'qty' || field === 'harga' ? Math.max(0, Number(value) || 0) : value,
+              [field]:
+                field === 'qty' || field === 'harga' ? Math.max(0, Number(value) || 0) : value,
             }
           : it
       )
@@ -217,27 +344,57 @@ export default function OcrNotaKasir() {
     e.preventDefault();
     if (items.length === 0) return;
 
+    const notaCode = notaAsli.trim() || `MM-OCR-${Math.floor(100 + Math.random() * 900)}`;
+    const kendaraanLabel = `${motor.trim() || 'Motor'}${
+      platNomor.trim() ? ` · ${platNomor.trim().toUpperCase()}` : ''
+    }`;
+    const timeLabel = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
     const newRecord = {
       id: `TRX-OCR-${Date.now()}`,
-      nota: notaAsli.trim() || `MM-OCR-${Math.floor(100 + Math.random() * 900)}`,
+      nota: notaCode,
       tanggal: tanggalNota,
       pelanggan: pelanggan.trim() || 'Pelanggan Umum',
-      kendaraan: `${motor.trim() || 'Motor'}${platNomor.trim() ? ` · ${platNomor.trim().toUpperCase()}` : ''}`,
+      kendaraan: kendaraanLabel,
       mekanik,
       metode,
       items,
       total: totalNominal,
       sumber: 'OCR Foto Nota',
       diinputOleh: user.name || 'Kasir',
-      createdAt: new Date().toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
+      createdAt: timeLabel,
     };
 
     const updated = [newRecord, ...savedOcrRecords];
     setSavedOcrRecords(updated);
     localStorage.setItem(OCR_HISTORY_STORAGE_KEY, JSON.stringify(updated));
+
+    try {
+      const existingTrx = JSON.parse(localStorage.getItem(TRANSACTIONS_STORAGE_KEY) || '[]');
+      const list = Array.isArray(existingTrx) ? existingTrx : [];
+      const trxEntry = {
+        id: notaCode,
+        fullId: notaCode,
+        isoDate: tanggalNota,
+        tanggal: tanggalNota === new Date().toISOString().split('T')[0] ? 'Hari Ini' : tanggalNota,
+        waktu: timeLabel,
+        kasir: user.name || 'Kasir',
+        pelanggan: newRecord.pelanggan,
+        kendaraan: kendaraanLabel,
+        metode,
+        items: items.map((it) => ({
+          ...it,
+          deskripsi: it.nama,
+        })),
+        total: totalNominal,
+        status: 'Lunas',
+      };
+      localStorage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([trxEntry, ...list]));
+    } catch {}
+
     window.dispatchEvent(new Event('transactions-updated'));
     setSaveBanner(newRecord);
   };
@@ -519,9 +676,7 @@ export default function OcrNotaKasir() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">
-                    Tipe Motor
-                  </label>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Tipe Motor</label>
                   <input
                     type="text"
                     value={motor}
@@ -548,11 +703,7 @@ export default function OcrNotaKasir() {
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Metode Pembayaran
                   </label>
-                  <CustomSelect
-                    value={metode}
-                    onChange={setMetode}
-                    options={PAYMENT_OPTIONS}
-                  />
+                  <CustomSelect value={metode} onChange={setMetode} options={PAYMENT_OPTIONS} />
                 </div>
 
                 <div className="sm:col-span-2">
@@ -688,9 +839,7 @@ export default function OcrNotaKasir() {
         <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-extrabold text-[#260000] text-base">
-                Riwayat Input Nota via OCR
-              </h3>
+              <h3 className="font-extrabold text-[#260000] text-base">Riwayat Input Nota via OCR</h3>
               <p className="text-xs text-gray-400">
                 Daftar transaksi lama yang sudah dipindai dan masuk ke sistem kasir
               </p>

@@ -37,12 +37,8 @@ export default function FailureBanner({
               )}
             </div>
 
-            <h4 className="text-sm font-extrabold text-white leading-snug">
-              {title}
-            </h4>
-            <p className="text-xs text-white/80 leading-relaxed">
-              {message}
-            </p>
+            <h4 className="text-sm font-extrabold text-white leading-snug">{title}</h4>
+            <p className="text-xs text-white/80 leading-relaxed">{message}</p>
           </div>
         </div>
 

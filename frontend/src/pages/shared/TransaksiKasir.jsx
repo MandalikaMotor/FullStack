@@ -28,6 +28,7 @@ import FailureBanner from '../../components/FailureBanner';
 
 const CATEGORY_STORAGE_KEY = 'mandalika_sparepart_categories_v1';
 const CUSTOMER_HISTORY_KEY = 'mandalika_customer_history_v1';
+const TRANSACTIONS_STORAGE_KEY = 'mandalika_transactions_v1';
 const DEFAULT_CATEGORIES = ['Mesin', 'Rem', 'Kelistrikan', 'Oli & Cairan', 'Ban & Roda'];
 
 const PAYMENT_METHODS = [
@@ -40,6 +41,13 @@ const MODAL_SHADOW_STYLE = { boxShadow: '0 22px 55px rgba(0, 0, 0, 0.55)' };
 
 function normalizePlate(plate) {
   return (plate || '').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function toInputDateString(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 const LEGACY_SEED_CUSTOMER_IDS = new Set(['CUST-101', 'CUST-102', 'CUST-103', 'CUST-104']);
@@ -93,10 +101,7 @@ function saveCustomerToHistory({ nama, noHp, motor, platNomor }) {
       jumlahServis: (existing.jumlahServis || 1) + 1,
       terakhirServis: todayLabel,
     };
-    updatedList = [
-      updatedRecord,
-      ...currentList.filter((_, idx) => idx !== matchIdx),
-    ];
+    updatedList = [updatedRecord, ...currentList.filter((_, idx) => idx !== matchIdx)];
   } else {
     const newRecord = {
       id: `CUST-${Date.now()}`,
@@ -113,6 +118,87 @@ function saveCustomerToHistory({ nama, noHp, motor, platNomor }) {
   const capped = updatedList.slice(0, 100);
   localStorage.setItem(CUSTOMER_HISTORY_KEY, JSON.stringify(capped));
   return capped;
+}
+
+function appendTransactionRecord(trxData, status = 'Lunas') {
+  try {
+    const now = new Date();
+    const record = {
+      id: trxData.nota,
+      fullId: trxData.nota,
+      isoDate: toInputDateString(now),
+      tanggal: 'Hari Ini',
+      waktu: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      kasir: trxData.kasir || 'Kasir',
+      pelanggan: trxData.pelanggan || 'Pelanggan Umum',
+      noHp: trxData.noHp || '-',
+      kendaraan: trxData.kendaraan || 'Motor',
+      metode: trxData.metode || 'Tunai',
+      items: (trxData.items || []).map((it) => ({
+        id: it.id,
+        type: it.type,
+        deskripsi: it.nama,
+        nama: it.nama,
+        qty: Number(it.qty) || 1,
+        harga: Number(it.harga) || 0,
+      })),
+      total: Number(trxData.subtotal) || 0,
+      tunaiDiterima: Number(trxData.tunai) || 0,
+      status,
+    };
+
+    const existing = JSON.parse(localStorage.getItem(TRANSACTIONS_STORAGE_KEY) || '[]');
+    const list = Array.isArray(existing) ? existing : [];
+    const filtered = list.filter((item) => item?.id !== record.id && item?.fullId !== record.id);
+    localStorage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([record, ...filtered]));
+    window.dispatchEvent(new Event('transactions-updated'));
+  } catch (err) {
+    console.error('Gagal menyimpan riwayat transaksi:', err);
+  }
+}
+
+async function persistTransactionToBackend(trxData) {
+  const apiBase = import.meta.env?.VITE_API_URL || '';
+  if (!apiBase) return null;
+
+  try {
+    const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/transactions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(trxData),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function requestMidtransPayment(trxData) {
+  const apiBase = import.meta.env?.VITE_API_URL || '';
+  if (!apiBase) return null;
+
+  try {
+    const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/payments/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        order_id: trxData.nota,
+        gross_amount: trxData.subtotal,
+        payment_method: trxData.metode,
+        customer_name: trxData.pelanggan,
+        customer_phone: trxData.noHp,
+        items: trxData.items,
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { error: data?.message || 'Gagal membuat transaksi Midtrans' };
+    }
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 function QrisVisualMatrix({ seedCode }) {
@@ -322,17 +408,17 @@ export default function TransaksiKasir() {
         ? motor.trim().toLowerCase()
         : platNomor.trim().toLowerCase();
 
-    const filtered = customerHistory.filter((c) => {
-      if (!keyword) return true;
-      return (
-        c.nama.toLowerCase().includes(keyword) ||
-        c.noHp.toLowerCase().includes(keyword) ||
-        c.motor.toLowerCase().includes(keyword) ||
-        c.platNomor.toLowerCase().includes(keyword)
-      );
-    });
-
-    return filtered.slice(0, 5);
+    return customerHistory
+      .filter((c) => {
+        if (!keyword) return true;
+        return (
+          c.nama.toLowerCase().includes(keyword) ||
+          c.noHp.toLowerCase().includes(keyword) ||
+          c.motor.toLowerCase().includes(keyword) ||
+          c.platNomor.toLowerCase().includes(keyword)
+        );
+      })
+      .slice(0, 5);
   }, [activeSuggestField, pelanggan, noHp, motor, platNomor, customerHistory]);
 
   const handleSelectCustomerHistory = (record) => {
@@ -354,16 +440,17 @@ export default function TransaksiKasir() {
     const numericPrice = Number(servicePrice);
     if (!trimmedName || !numericPrice || numericPrice <= 0) return;
 
-    const customService = {
-      id: `SRV-${Date.now()}`,
-      type: 'servis',
-      nama: trimmedName,
-      harga: numericPrice,
-      qty: 1,
-      maxStok: 99,
-    };
-
-    setCart((prev) => [...prev, customService]);
+    setCart((prev) => [
+      ...prev,
+      {
+        id: `SRV-${Date.now()}`,
+        type: 'servis',
+        nama: trimmedName,
+        harga: numericPrice,
+        qty: 1,
+        maxStok: 99,
+      },
+    ]);
     setServiceName('');
     setServicePrice('');
   };
@@ -425,8 +512,7 @@ export default function TransaksiKasir() {
     const randomNum = String(Math.floor(100 + Math.random() * 900));
     const notaCode = `MM-${now.getMonth() + 1}${now.getDate()}-${randomNum}`;
     const paidCash = paymentMethod === 'Tunai' ? Number(cashReceived) || subtotal : subtotal;
-    const changeAmount =
-      paymentMethod === 'Tunai' ? Math.max(0, paidCash - subtotal) : 0;
+    const changeAmount = paymentMethod === 'Tunai' ? Math.max(0, paidCash - subtotal) : 0;
 
     setPendingConfirmation({
       nota: notaCode,
@@ -459,6 +545,9 @@ export default function TransaksiKasir() {
         deductSparepartsStock(usedParts);
         loadParts();
       }
+
+      appendTransactionRecord(trxData, 'Lunas');
+      void persistTransactionToBackend(trxData);
 
       const updatedHistory = saveCustomerToHistory({
         nama: trxData.pelanggan,
@@ -495,18 +584,66 @@ export default function TransaksiKasir() {
     setProcessingModalData(trxData);
   };
 
-  const handleConfirmPayment = () => {
+  const handleConfirmPayment = async () => {
     if (!pendingConfirmation) return;
 
     if (pendingConfirmation.metode === 'QRIS') {
+      const midtransResp = await requestMidtransPayment(pendingConfirmation);
+      if (midtransResp?.error) {
+        triggerPaymentFailure({
+          mode: 'QRIS',
+          code: 'ERR_MIDTRANS_QRIS',
+          title: 'Gagal Membuat QRIS Midtrans',
+          message: midtransResp.error,
+        });
+        return;
+      }
+
+      if (midtransResp?.snap_token && window.snap?.pay) {
+        const trx = pendingConfirmation;
+        setPendingConfirmation(null);
+        window.snap.pay(midtransResp.snap_token, {
+          onSuccess: () => finalizeTransaction(trx),
+          onPending: () => {
+            appendTransactionRecord(trx, 'Menunggu');
+            setPendingConfirmation(null);
+          },
+          onError: () =>
+            triggerPaymentFailure({
+              mode: 'QRIS',
+              code: 'ERR_QRIS_PAYMENT',
+              title: 'Pembayaran QRIS Gagal',
+              message: 'Transaksi QRIS ditolak atau gagal diproses Midtrans.',
+            }),
+        });
+        return;
+      }
+
       setQrisSecondsLeft(300);
-      setQrisModalData(pendingConfirmation);
+      setQrisModalData({
+        ...pendingConfirmation,
+        qrImageUrl: midtransResp?.qr_url || midtransResp?.actions?.[0]?.url || '',
+        vaNumber: midtransResp?.va_number || '',
+      });
       setPendingConfirmation(null);
       return;
     }
 
     if (pendingConfirmation.metode === 'VA BCA') {
-      startPaymentProcessing(pendingConfirmation);
+      const midtransResp = await requestMidtransPayment(pendingConfirmation);
+      if (midtransResp?.error) {
+        triggerPaymentFailure({
+          mode: 'VA BCA',
+          code: 'ERR_MIDTRANS_VA',
+          title: 'Gagal Membuat Virtual Account',
+          message: midtransResp.error,
+        });
+        return;
+      }
+      startPaymentProcessing({
+        ...pendingConfirmation,
+        vaNumber: midtransResp?.va_number || '',
+      });
       return;
     }
 
@@ -524,8 +661,7 @@ export default function TransaksiKasir() {
     const matchSearch =
       part.nama.toLowerCase().includes(searchItem.toLowerCase()) ||
       part.kategori.toLowerCase().includes(searchItem.toLowerCase());
-    const matchCategory =
-      selectedCategory === 'Semua' || part.kategori === selectedCategory;
+    const matchCategory = selectedCategory === 'Semua' || part.kategori === selectedCategory;
     return matchSearch && matchCategory;
   });
 
@@ -554,9 +690,7 @@ export default function TransaksiKasir() {
           >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs font-extrabold text-[#260000] truncate">
-                  {rec.nama}
-                </span>
+                <span className="text-xs font-extrabold text-[#260000] truncate">{rec.nama}</span>
                 {rec.platNomor && rec.platNomor !== '-' && (
                   <span className="px-1.5 py-0.5 rounded bg-[#260000] text-[#FFE100] text-[10px] font-extrabold tracking-wide">
                     {rec.platNomor}
@@ -730,9 +864,7 @@ export default function TransaksiKasir() {
                 <Wrench size={15} />
               </div>
               <div>
-                <h3 className="font-bold text-[#260000] text-sm">
-                  Input Biaya Jasa Servis
-                </h3>
+                <h3 className="font-bold text-[#260000] text-sm">Input Biaya Jasa Servis</h3>
                 <p className="text-[11px] text-[#260000]/60">
                   Isi manual nama pekerjaan servis dan tarif jasa sesuai kesepakatan
                 </p>
@@ -1296,13 +1428,21 @@ export default function TransaksiKasir() {
                   MANDALIKA MOTOR BENGKEL
                 </h4>
                 <p className="text-[11px] text-[#260000]/60 font-semibold">
-                  NMID: - · Nota {qrisModalData.nota}
+                  Nota {qrisModalData.nota}
                 </p>
               </div>
 
               <div className="bg-[#F4F5F7] border border-[#8C0000]/20 rounded-xl p-4 flex flex-col items-center justify-center">
                 <div className="bg-white p-3 rounded-lg border-2 border-[#8C0000]/25">
-                  <QrisVisualMatrix seedCode={qrisModalData.nota} />
+                  {qrisModalData.qrImageUrl ? (
+                    <img
+                      src={qrisModalData.qrImageUrl}
+                      alt="QRIS Midtrans"
+                      className="w-44 h-44 sm:w-48 sm:h-48 object-contain mx-auto"
+                    />
+                  ) : (
+                    <QrisVisualMatrix seedCode={qrisModalData.nota} />
+                  )}
                 </div>
 
                 <div className="mt-3 text-center">
@@ -1328,10 +1468,6 @@ export default function TransaksiKasir() {
                   {formatCountdown(qrisSecondsLeft)}
                 </span>
               </div>
-
-              <p className="text-center text-[10px] text-[#260000]/60 leading-relaxed">
-                Mendukung GoPay, OVO, DANA, ShopeePay, LinkAja, BCA Mobile, Livin&apos; by Mandiri, BRImo, dan BNI Mobile
-              </p>
 
               <div className="pt-1 flex gap-2">
                 <button
@@ -1400,9 +1536,7 @@ export default function TransaksiKasir() {
                 <p className="text-xs text-[#260000]/65 mt-1">
                   {processingStep === 'processing'
                     ? `Menghubungkan ke layanan ${
-                        processingModalData.metode === 'QRIS'
-                          ? 'QRIS'
-                          : 'BCA Virtual Account'
+                        processingModalData.metode === 'QRIS' ? 'QRIS' : 'BCA Virtual Account'
                       }`
                     : 'Mengecek status pelunasan dari Payment Gateway'}
                 </p>
@@ -1421,23 +1555,20 @@ export default function TransaksiKasir() {
                   <span className="text-[#260000]/65">Pelanggan</span>
                   <span className="font-bold text-[#260000]">{processingModalData.pelanggan}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#260000]/65">Metode</span>
-                  <span className="font-bold text-[#8C0000]">
-                    {processingModalData.metode === 'QRIS' ? 'QRIS' : 'BCA Virtual Account'}
-                  </span>
-                </div>
+                {processingModalData.vaNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-[#260000]/65">No. VA</span>
+                    <span className="font-mono font-extrabold text-[#260000]">
+                      {processingModalData.vaNumber}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-[#260000]/10 pt-1.5">
                   <span className="text-[#260000]/65 font-semibold">Total Tagihan</span>
                   <span className="font-extrabold text-[#8C0000] tabular-nums">
                     {formatRupiah(processingModalData.subtotal)}
                   </span>
                 </div>
-              </div>
-
-              <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#260000]/50 font-medium">
-                <ShieldCheck size={13} className="text-[#8C0000]" />
-                <span>Mohon tunggu sebentar, jangan tutup halaman ini</span>
               </div>
             </div>
           </div>
@@ -1463,7 +1594,8 @@ export default function TransaksiKasir() {
                     Pembayaran Berhasil
                   </h3>
                   <p className="text-[11px] text-[#FFE100] font-semibold">
-                    No. Nota: {receiptNota.nota} · Diproses oleh {receiptNota.role} ({receiptNota.kasir})
+                    No. Nota: {receiptNota.nota} · Diproses oleh {receiptNota.role} (
+                    {receiptNota.kasir})
                   </p>
                 </div>
               </div>

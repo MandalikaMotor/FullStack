@@ -43,12 +43,33 @@ function toInputDateString(dateObj = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+function normalizeTransaction(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = raw.id || raw.nota || raw.fullId || `TRX-${Date.now()}`;
+  return {
+    ...raw,
+    id,
+    fullId: raw.fullId || id,
+    isoDate: raw.isoDate || raw.tanggalIso || toInputDateString(new Date()),
+    tanggal: raw.tanggal || 'Hari Ini',
+    waktu: raw.waktu || raw.createdAt || '-',
+    pelanggan: raw.pelanggan || 'Pelanggan Umum',
+    kendaraan: raw.kendaraan || 'Motor',
+    metode: raw.metode || 'Tunai',
+    total: Number(raw.total ?? raw.subtotal ?? 0) || 0,
+    tunaiDiterima: Number(raw.tunaiDiterima ?? raw.tunai ?? 0) || 0,
+    status: raw.status || 'Lunas',
+    items: Array.isArray(raw.items) ? raw.items : [],
+  };
+}
+
 function loadStoredTransactions() {
   try {
     const raw = localStorage.getItem(TRANSACTIONS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeTransaction).filter(Boolean);
   } catch {
     return [];
   }
@@ -90,20 +111,33 @@ export default function RiwayatTransaksi() {
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [dateScope, setDateScope] = useState(isOwner ? 'Semua' : 'Hari Ini');
 
-  // Filter rentang tanggal, bulan & tahun
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
   const [selectedMonth, setSelectedMonth] = useState(
     `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   );
   const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()));
-
   const [selectedNota, setSelectedNota] = useState(null);
 
   useEffect(() => {
     const refresh = () => setTransactions(loadStoredTransactions());
+    refresh();
     window.addEventListener('storage', refresh);
     window.addEventListener('transactions-updated', refresh);
+
+    const apiBase = import.meta.env?.VITE_API_URL || '';
+    if (apiBase) {
+      fetch(`${apiBase.replace(/\/$/, '')}/api/transactions`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const rows = Array.isArray(data) ? data : data?.data;
+          if (Array.isArray(rows) && rows.length > 0) {
+            setTransactions(rows.map(normalizeTransaction).filter(Boolean));
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => {
       window.removeEventListener('storage', refresh);
       window.removeEventListener('transactions-updated', refresh);
@@ -131,11 +165,8 @@ export default function RiwayatTransaksi() {
     return transactions.filter((trx) => {
       const trxDate = getTrxDateObj(trx);
 
-      // Kasir dibatasi transaksi hari ini
       if (!isOwner) {
-        if (trx?.tanggal === 'Hari Ini') {
-          // lolos
-        } else if (!trxDate || !isSameCalendarDay(trxDate, now)) {
+        if (trx?.tanggal !== 'Hari Ini' && (!trxDate || !isSameCalendarDay(trxDate, now))) {
           return false;
         }
       } else if (dateScope !== 'Semua') {
@@ -239,7 +270,6 @@ export default function RiwayatTransaksi() {
         </p>
       </div>
 
-      {/* Bar Pencarian, Filter Status, Tanggal & Metode */}
       <div className="space-y-2.5">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -272,7 +302,6 @@ export default function RiwayatTransaksi() {
             </div>
           </div>
 
-          {/* Filter Tanggal & Metode */}
           <div className="flex flex-wrap items-center gap-2">
             {isOwner ? (
               <CustomSelect
@@ -316,7 +345,6 @@ export default function RiwayatTransaksi() {
           </div>
         </div>
 
-        {/* Panel Input Rentang Tanggal / Bulan / Tahun (Selaras CustomDatePicker & CustomSelect) */}
         {isOwner &&
           (dateScope === 'Rentang' ||
             dateScope === 'Bulan Ini' ||
@@ -375,7 +403,6 @@ export default function RiwayatTransaksi() {
           )}
       </div>
 
-      {/* 3 KARTU RINGKASAN ATAS */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100 flex items-center gap-4">
           <div className="w-11 h-11 rounded-full bg-[#FFE100] text-[#260000] flex items-center justify-center shrink-0">
@@ -407,14 +434,11 @@ export default function RiwayatTransaksi() {
           </div>
           <div>
             <p className="text-xs text-gray-500 font-semibold">Menunggu pembayaran</p>
-            <p className="text-2xl font-black text-[#260000] mt-0.5">
-              {waitingPaymentCount}
-            </p>
+            <p className="text-2xl font-black text-[#260000] mt-0.5">{waitingPaymentCount}</p>
           </div>
         </div>
       </div>
 
-      {/* TABEL RIWAYAT TRANSAKSI */}
       <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs sm:text-sm">
@@ -507,7 +531,6 @@ export default function RiwayatTransaksi() {
         </div>
       </div>
 
-      {/* MODAL POP-OUT NOTA DIGITAL */}
       {selectedNota && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overflow-y-auto">
           <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden my-auto">
@@ -518,9 +541,7 @@ export default function RiwayatTransaksi() {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-base leading-tight">Mandalika Motor</h3>
-                  <p className="text-[11px] text-[#FFE100] font-semibold">
-                    Bengkel Motor Terbaik
-                  </p>
+                  <p className="text-[11px] text-[#FFE100] font-semibold">Bengkel Motor Terbaik</p>
                 </div>
               </div>
 
@@ -648,7 +669,8 @@ export default function RiwayatTransaksi() {
                   <div>
                     <p className="font-bold text-[#260000]">Scan untuk verifikasi nota</p>
                     <p className="text-[10px] text-gray-400">
-                      mandalika.id/nota/{(selectedNota.fullId || selectedNota.id).replace('#', '')}
+                      mandalika.id/nota/
+                      {(selectedNota.fullId || selectedNota.id).replace('#', '')}
                     </p>
                   </div>
                 </div>

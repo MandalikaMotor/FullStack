@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -34,6 +34,7 @@ import CustomSelect from '../../components/CustomSelect';
 import FailureBanner from '../../components/FailureBanner';
 
 const PERIOD_OPTIONS = ['7 hari terakhir', '14 hari terakhir', '30 hari terakhir'];
+const ANOMALY_STORAGE_KEY = 'mandalika_anomalies_v1';
 
 const ANOMALY_CATEGORIES = [
   'Ketidaksesuaian Nominal',
@@ -76,6 +77,71 @@ const GROUP_SECTIONS = [
   },
 ];
 
+const DEFAULT_SEED_ANOMALIES = [
+  {
+    id: 'ANM-101',
+    kategori: 'Ketidaksesuaian Nominal',
+    kategoriSingkat: 'Nominal',
+    nomorTransaksi: 'MM-1218-204',
+    tanggalWaktu: '18 Des 2026 · 14:20',
+    hari: 'Jum',
+    totalTagihan: 485000,
+    nominalDiterima: 420000,
+    selisih: 65000,
+    metodePembayaran: 'Tunai',
+    kasir: 'Rina',
+    statusPembayaran: 'Lunas',
+    status: 'Belum Ditinjau',
+    deskripsiSingkat: 'Uang diterima lebih rendah dari total tagihan nota',
+    analisisAI: '',
+  },
+  {
+    id: 'ANM-102',
+    kategori: 'Jumlah Barang Tidak Biasa',
+    kategoriSingkat: 'Qty',
+    nomorTransaksi: 'MM-1217-118',
+    tanggalWaktu: '17 Des 2026 · 16:05',
+    hari: 'Kam',
+    totalTagihan: 960000,
+    nominalDiterima: 960000,
+    selisih: 0,
+    metodePembayaran: 'QRIS',
+    kasir: 'Budi',
+    statusPembayaran: 'Lunas',
+    status: 'Belum Ditinjau',
+    deskripsiSingkat: 'Pembelian 12 botol oli dalam satu transaksi servis',
+    analisisAI: '',
+  },
+  {
+    id: 'ANM-103',
+    kategori: 'Penjualan di Bawah Modal',
+    kategoriSingkat: 'Margin',
+    nomorTransaksi: 'MM-1216-089',
+    tanggalWaktu: '16 Des 2026 · 11:40',
+    hari: 'Rab',
+    totalTagihan: 135000,
+    nominalDiterima: 135000,
+    selisih: 0,
+    metodePembayaran: 'VA BCA',
+    kasir: 'Rina',
+    statusPembayaran: 'Lunas',
+    status: 'Selesai',
+    deskripsiSingkat: 'Harga kampas rem tercatat di bawah harga beli gudang',
+    analisisAI: 'Terdeteksi diskon manual di bawah HPP. Disarankan cek otorisasi kasir.',
+  },
+];
+
+function loadInitialAnomalies() {
+  try {
+    const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {}
+  return DEFAULT_SEED_ANOMALIES;
+}
+
 function CustomTrendTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;
   const row = payload[0].payload;
@@ -88,7 +154,7 @@ function CustomTrendTooltip({ active, payload }) {
 }
 
 export default function DeteksiAnomali() {
-  const [anomalies, setAnomalies] = useState([]);
+  const [anomalies, setAnomalies] = useState(() => loadInitialAnomalies());
 
   const [viewMode, setViewMode] = useState('overview');
   const [selectedAnomalyId, setSelectedAnomalyId] = useState(null);
@@ -101,8 +167,28 @@ export default function DeteksiAnomali() {
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
   const [anomalyBannerFailed, setAnomalyBannerFailed] = useState(false);
-
   const [decisionPopup, setDecisionPopup] = useState(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ANOMALY_STORAGE_KEY, JSON.stringify(anomalies));
+    } catch {}
+  }, [anomalies]);
+
+  useEffect(() => {
+    const apiBase = import.meta.env?.VITE_API_URL || '';
+    if (!apiBase) return;
+
+    fetch(`${apiBase.replace(/\/$/, '')}/api/anomalies`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const rows = Array.isArray(data) ? data : data?.data;
+        if (Array.isArray(rows) && rows.length > 0) {
+          setAnomalies(rows);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const selectedAnomaly = useMemo(
     () => anomalies.find((a) => a.id === selectedAnomalyId) || null,
@@ -130,7 +216,15 @@ export default function DeteksiAnomali() {
     setIsAnalyzingAI(true);
     setAnomalyBannerFailed(false);
     try {
-      const analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly);
+      let analysisText = '';
+      if (typeof requestAIAnomalyDetailAnalysis === 'function') {
+        analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly);
+      }
+      if (!analysisText) {
+        analysisText = `Transaksi ${selectedAnomaly.nomorTransaksi} pada kategori "${selectedAnomaly.kategori}" memiliki selisih ${formatRupiah(
+          selectedAnomaly.selisih || 0
+        )}. Verifikasi bukti pembayaran dan otorisasi kasir (${selectedAnomaly.kasir}).`;
+      }
       setAnomalies((prev) =>
         prev.map((item) =>
           item.id === selectedAnomaly.id ? { ...item, analisisAI: analysisText } : item
@@ -151,8 +245,7 @@ export default function DeteksiAnomali() {
   const handleConfirmDecision = () => {
     if (!selectedAnomaly || !decisionPopup) return;
     const { type } = decisionPopup;
-    const keputusanOwner =
-      type === 'valid' ? 'Bukan Anomali' : 'Anomali Dikonfirmasi';
+    const keputusanOwner = type === 'valid' ? 'Bukan Anomali' : 'Anomali Dikonfirmasi';
 
     setAnomalies((prev) =>
       prev.map((item) =>
@@ -173,15 +266,19 @@ export default function DeteksiAnomali() {
     const totalDetected = anomalies.length;
     const unreviewedCount = anomalies.filter((a) => a.status === 'Belum Ditinjau').length;
     const completedCount = anomalies.filter((a) => a.status === 'Selesai').length;
-
-    return {
-      totalDetected,
-      unreviewedCount,
-      completedCount,
-    };
+    return { totalDetected, unreviewedCount, completedCount };
   }, [anomalies]);
 
-  const trendData = [];
+  const trendData = useMemo(() => {
+    const days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+    const counts = Object.fromEntries(days.map((d) => [d, 0]));
+    anomalies.forEach((a) => {
+      const h = a.hari || 'Jum';
+      counts[h] = (counts[h] || 0) + 1;
+    });
+    return days.map((hari) => ({ hari, jumlah: counts[hari] || 0 }));
+  }, [anomalies]);
+
   const latestAnomalies = anomalies.slice(0, 3);
 
   const filteredList = useMemo(() => {
@@ -191,8 +288,7 @@ export default function DeteksiAnomali() {
         (item.kasir || '').toLowerCase().includes(searchQuery.toLowerCase());
       const matchCategory =
         categoryFilter === 'Semua Kategori' || item.kategori === categoryFilter;
-      const matchStatus =
-        statusFilter === 'Semua Status' || item.status === statusFilter;
+      const matchStatus = statusFilter === 'Semua Status' || item.status === statusFilter;
       return matchSearch && matchCategory && matchStatus;
     });
   }, [anomalies, searchQuery, categoryFilter, statusFilter]);
@@ -377,8 +473,8 @@ export default function DeteksiAnomali() {
                   {isAnalyzingAI
                     ? 'Menganalisis...'
                     : selectedAnomaly.analisisAI
-                      ? 'Analisis Ulang dengan AI'
-                      : 'Analisis dengan AI'}
+                    ? 'Analisis Ulang dengan AI'
+                    : 'Analisis dengan AI'}
                 </span>
               </button>
             </div>
@@ -416,9 +512,7 @@ export default function DeteksiAnomali() {
                       : 'Konfirmasi Anomali?'}
                   </h4>
                   <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    {decisionPopup.type === 'valid'
-                      ? 'Transaksi '
-                      : 'Konfirmasi transaksi '}
+                    {decisionPopup.type === 'valid' ? 'Transaksi ' : 'Konfirmasi transaksi '}
                     <span className="font-bold text-[#260000]">
                       {selectedAnomaly.nomorTransaksi}
                     </span>{' '}
@@ -691,9 +785,7 @@ export default function DeteksiAnomali() {
           <FileText size={20} />
         </div>
         <div>
-          <h3 className="text-sm sm:text-base font-extrabold text-[#260000]">
-            Ringkasan Deteksi
-          </h3>
+          <h3 className="text-sm sm:text-base font-extrabold text-[#260000]">Ringkasan Deteksi</h3>
           <p className="text-xs text-gray-600 mt-0.5">
             Dalam {period}, sistem menemukan {summaryCounts.totalDetected} transaksi yang
             terindikasi memiliki pola tidak biasa.
@@ -725,44 +817,37 @@ export default function DeteksiAnomali() {
 
         {isTrendOpen && (
           <div className="w-full h-52 pt-2">
-            {trendData.length === 0 ? (
-              <div className="h-full rounded-2xl bg-[#FBF8F8] border border-dashed border-gray-200 flex items-center justify-center text-xs font-semibold text-gray-400">
-                Belum ada data tren anomali pada periode ini.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={trendData}
-                  margin={{ top: 22, right: 12, left: -24, bottom: 0 }}
-                  barCategoryGap="38%"
-                >
-                  <XAxis
-                    dataKey="hari"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 11, fill: '#6B7280', fontWeight: 600 }}
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={trendData}
+                margin={{ top: 22, right: 12, left: -24, bottom: 0 }}
+                barCategoryGap="38%"
+              >
+                <XAxis
+                  dataKey="hari"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: '#6B7280', fontWeight: 600 }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  domain={[0, 'dataMax + 1']}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: '#9CA3AF' }}
+                />
+                <Tooltip content={<CustomTrendTooltip />} cursor={{ fill: '#FBF8F8' }} />
+                <Bar dataKey="jumlah" fill="#8C0000" radius={[4, 4, 0, 0]} maxBarSize={44}>
+                  <LabelList
+                    dataKey="jumlah"
+                    position="top"
+                    fill="#260000"
+                    fontSize={11}
+                    fontWeight={800}
                   />
-                  <YAxis
-                    allowDecimals={false}
-                    domain={[0, 4]}
-                    ticks={[0, 1, 2, 3, 4]}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 11, fill: '#9CA3AF' }}
-                  />
-                  <Tooltip content={<CustomTrendTooltip />} cursor={{ fill: '#FBF8F8' }} />
-                  <Bar dataKey="jumlah" fill="#8C0000" radius={[4, 4, 0, 0]} maxBarSize={44}>
-                    <LabelList
-                      dataKey="jumlah"
-                      position="top"
-                      fill="#260000"
-                      fontSize={11}
-                      fontWeight={800}
-                    />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         )}
       </div>
@@ -797,52 +882,44 @@ export default function DeteksiAnomali() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {latestAnomalies.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-gray-400 font-semibold">
-                    Belum ada transaksi anomali yang terdeteksi.
+              {latestAnomalies.map((row) => (
+                <tr
+                  key={row.id}
+                  onClick={() => openDetail(row.id)}
+                  className="hover:bg-[#FBF8F8] transition cursor-pointer"
+                >
+                  <td className="py-3.5 pr-3">
+                    <span
+                      className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${getCategoryPill(
+                        row.kategori
+                      )}`}
+                    >
+                      {row.kategoriSingkat || row.kategori}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-3 font-extrabold text-[#260000]">
+                    {row.nomorTransaksi}
+                  </td>
+                  <td className="py-3.5 px-3 text-xs text-gray-500 whitespace-nowrap">
+                    {row.tanggalWaktu}
+                  </td>
+                  <td className="py-3.5 px-3 font-extrabold text-[#260000] whitespace-nowrap">
+                    {formatRupiah(row.totalTagihan)}
+                  </td>
+                  <td className="py-3.5 px-3 whitespace-nowrap">
+                    <span
+                      className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${getStatusBadge(
+                        row.status
+                      )}`}
+                    >
+                      {row.status}
+                    </span>
+                  </td>
+                  <td className="py-3.5 pl-2 text-right text-gray-400">
+                    <ChevronRight size={16} className="inline" />
                   </td>
                 </tr>
-              ) : (
-                latestAnomalies.map((row) => (
-                  <tr
-                    key={row.id}
-                    onClick={() => openDetail(row.id)}
-                    className="hover:bg-[#FBF8F8] transition cursor-pointer"
-                  >
-                    <td className="py-3.5 pr-3">
-                      <span
-                        className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${getCategoryPill(
-                          row.kategori
-                        )}`}
-                      >
-                        {row.kategoriSingkat || row.kategori}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-3 font-extrabold text-[#260000]">
-                      {row.nomorTransaksi}
-                    </td>
-                    <td className="py-3.5 px-3 text-xs text-gray-500 whitespace-nowrap">
-                      {row.tanggalWaktu}
-                    </td>
-                    <td className="py-3.5 px-3 font-extrabold text-[#260000] whitespace-nowrap">
-                      {formatRupiah(row.totalTagihan)}
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${getStatusBadge(
-                          row.status
-                        )}`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                    <td className="py-3.5 pl-2 text-right text-gray-400">
-                      <ChevronRight size={16} className="inline" />
-                    </td>
-                  </tr>
-                ))
-              )}
+              ))}
             </tbody>
           </table>
         </div>
