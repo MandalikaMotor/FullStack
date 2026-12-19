@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: "Poppins", sans-serif;
+    color: #260000;
+  }
+
+  body {
+    background-color: #f4f5f7;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* === PENYELARAS TAMPILAN NATURAL & PALET MANDALIKA MOTOR === */
+@layer utilities {
+  .rounded-3xl,
+  .rounded-2xl {
+    border-radius: 0.75rem !important; /* 12px */
+  }
+
+  button.rounded-full:not([class*="w-2"]):not([class*="w-3"]):not([class*="w-6"]):not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]),
+  a.rounded-full:not([class*="w-7"]):not([class*="w-8"]):not([class*="w-9"]):not([class*="w-10"]),
+  input.rounded-full,
+  select.rounded-full {
+    border-radius: 0.5rem !important; /* 8px */
+  }
+
+  main .bg-white.rounded-3xl,
+  main .bg-white.rounded-2xl,
+  main .bg-white.rounded-xl {
+    border: 1px solid rgba(38, 0, 0, 0.1) !important;
+    box-shadow: 0 1px 2px rgba(38, 0, 0, 0.03) !important;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  main textarea,
+  main select {
+    border-radius: 0.5rem !important;
+    border: 1px solid rgba(38, 0, 0, 0.15);
+    background-color: #f4f5f7;
+    color: #260000;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+  main textarea:focus,
+  main select:focus {
+    background-color: #ffffff;
+    border-color: #8c0000;
+    outline: none;
+  }
+
+  main thead th {
+    background-color: #f4f5f7;
+    color: rgba(38, 0, 0, 0.65);
+    font-weight: 700;
+    font-size: 0.75rem;
+    border-bottom: 1px solid rgba(38, 0, 0, 0.1);
+  }
+
+  main tbody tr:hover {
+    background-color: rgba(244, 245, 247, 0.8);
+  }
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .print-reset-wrapper {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+
+  #mandalika-print-sheet,
+  #mandalika-print-sheet * {
+    visibility: visible;
+  }
+
+  #mandalika-print-sheet {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    transform: none !important;
+  }
+
+  .print-only-page-2 {
+    display: block !important;
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  .screen-only-single-page {
+    display: none !important;
+  }
+}
+
+.print-only-page-2 {
+  display: none;
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-modal-backdrop {
+  animation: modalBackdropIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal-panel {
+  animation: modalPanelIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-modal-backdrop,
+  .animate-modal-panel {
+    animation: none !important;
+  }
+}
