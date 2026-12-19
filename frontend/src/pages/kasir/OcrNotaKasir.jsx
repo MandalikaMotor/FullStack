@@ -21,74 +21,92 @@ const TRANSACTIONS_STORAGE_KEY = 'mandalika_transactions_v1';
 const PAYMENT_OPTIONS = ['Tunai', 'QRIS', 'VA BCA', 'VA Mandiri'];
 
 function parsePriceValue(raw) {
-  const cleaned = String(raw || '')
-    .replace(/rp/gi, '')
-    .replace(/[^\d.,]/g, '')
-    .trim();
+  const str = String(raw || '').trim();
+  if (!str) return 0;
+
+  const hasRp = /\brp\b/i.test(str);
+  const cleaned = str.replace(/rp\.?/gi, '').replace(/[^\d.,]/g, '').trim();
   if (!cleaned) return 0;
 
   if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
     return Number(cleaned.replace(/[.,]/g, '')) || 0;
   }
-  const normalized = cleaned.replace(/,/g, '.');
-  const num = Number(normalized);
-  if (!Number.isFinite(num)) return 0;
-  return num < 1000 ? Math.round(num * 1000) : Math.round(num);
+
+  if (hasRp && /^\d{3,8}$/.test(cleaned)) {
+    return Number(cleaned) || 0;
+  }
+
+  return 0;
+}
+
+function isMetaOrHeaderLine(line) {
+  return /^(nota|no\.?|inv|invoice|tanggal|tgl|jam|kasir|mekanik|pelanggan|nama|alamat|telp|hp|wa|plat|nopol|motor|kendaraan|metode|status|lunas|bengkel|mandalika)\b/i.test(
+    line
+  );
 }
 
 function parseRawOcrText(rawText) {
   const text = typeof rawText === 'string' ? rawText : '';
   const lines = text
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((l) => l.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
-  const notaMatch = text.match(/(?:nota|inv|no\.?|mm)[-:\s#]*([A-Z0-9-]{3,})/i);
+  const notaMatch = text.match(/\b(MM[-‐‑–—]?\d{3,6}[-‐‑–—]?\d{2,5})\b/i);
   const platMatch = text.match(/\b([A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3})\b/);
-  const pelangganLine = lines.find((l) => /(pelanggan|nama|cust|pembeli)/i.test(l));
+  const pelangganLine = lines.find((l) => /^(pelanggan|nama|cust|pembeli)\b/i.test(l));
   const pelanggan = pelangganLine
-    ? pelangganLine.replace(/.*(pelanggan|nama|cust|pembeli)\s*[:=-]?\s*/i, '').trim()
+    ? pelangganLine.replace(/^(pelanggan|nama|cust|pembeli)\s*[:=-]?\s*/i, '').trim()
     : '';
 
   const extractedItems = [];
   let fallbackTotal = 0;
 
   lines.forEach((line, idx) => {
-    const isTotalLine = /^(total|subtotal|grand\s*total|bayar|kembalian|tunai|kembali)\b/i.test(
-      line
-    );
-    const priceMatches = [...line.matchAll(/(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{4,8})/gi)];
+    const isTotalLine =
+      /^(total|subtotal|grand\s*total|bayar|tunai|kembalian|kembali|tagihan)\b/i.test(line);
 
-    if (isTotalLine && priceMatches.length > 0) {
-      const lastPrice = parsePriceValue(priceMatches[priceMatches.length - 1][1]);
-      if (lastPrice > fallbackTotal) fallbackTotal = lastPrice;
+    const matches = [
+      ...line.matchAll(/(?:rp\.?\s*)?\d{1,3}(?:[.,]\d{3})+(?!\d)|(?:rp\.?\s*)\d{3,8}\b/gi),
+    ];
+
+    if (matches.length === 0) return;
+
+    const lastMatch = matches[matches.length - 1];
+    const price = parsePriceValue(lastMatch[0]);
+    if (price < 1000) return;
+
+    if (isTotalLine) {
+      if (/^(total|subtotal|grand\s*total|tagihan)\b/i.test(line) && price > fallbackTotal) {
+        fallbackTotal = price;
+      }
       return;
     }
 
-    if (priceMatches.length > 0) {
-      const lastMatch = priceMatches[priceMatches.length - 1];
-      const price = parsePriceValue(lastMatch[1]);
-      const beforePrice = line.slice(0, lastMatch.index).trim();
-      const qtyMatch = beforePrice.match(/\b(\d+)\s*[x*]\s*$/i);
-      const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
-      const cleanName = beforePrice
-        .replace(/\b(\d+)\s*[x*]\s*$/i, '')
-        .replace(/^[-•*\d.)\s]+/, '')
-        .replace(/[:=-]+$/, '')
-        .trim();
+    if (isMetaOrHeaderLine(line)) return;
 
-      if (price > 0) {
-        extractedItems.push({
-          id: `OCR-ITEM-${Date.now()}-${idx}`,
-          type: /servis|jasa|setel|tune|ganti oli|cvt|bongkar/i.test(cleanName || line)
-            ? 'servis'
-            : 'part',
-          nama: cleanName || `Item Nota #${idx + 1}`,
-          qty,
-          harga: qty > 1 ? Math.max(1, Math.round(price / qty)) : price,
-        });
-      }
-    }
+    const beforePrice = line.slice(0, lastMatch.index).trim();
+    const qtyMatch = beforePrice.match(/\b(\d{1,2})\s*[x*]\s*$/i);
+    const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+
+    const cleanName = beforePrice
+      .replace(/\b(\d{1,2})\s*[x*]\s*$/i, '')
+      .replace(/^[-•*·|]+\s*/, '')
+      .replace(/^\d{1,2}[.)]\s+/, '')
+      .replace(/[:=-]+$/, '')
+      .trim();
+
+    if (!cleanName || cleanName.length < 2) return;
+
+    extractedItems.push({
+      id: `OCR-ITEM-${Date.now()}-${idx}`,
+      type: /servis|jasa|setel|tune|ganti oli|cvt|bongkar|kuras/i.test(cleanName)
+        ? 'servis'
+        : 'part',
+      nama: cleanName,
+      qty,
+      harga: price,
+    });
   });
 
   if (extractedItems.length === 0 && fallbackTotal > 0) {
@@ -106,9 +124,13 @@ function parseRawOcrText(rawText) {
     tanggalNota: new Date().toISOString().split('T')[0],
     pelanggan,
     motor: '',
-    platNomor: platMatch ? platMatch[1].toUpperCase() : '',
+    platNomor: platMatch ? platMatch[1].replace(/\s+/g, ' ').toUpperCase() : '',
     mekanik: '',
-    metode: /qris/i.test(text) ? 'QRIS' : /va|transfer|bca|mandiri/i.test(text) ? 'VA BCA' : 'Tunai',
+    metode: /qris/i.test(text)
+      ? 'QRIS'
+      : /va|transfer|bca|mandiri/i.test(text)
+      ? 'VA BCA'
+      : 'Tunai',
     items: extractedItems,
   };
 }
@@ -135,7 +157,9 @@ function normalizeBackendOcrPayload(payload, fallbackRawText = '') {
     .map((it, idx) => {
       const nama = it?.nama || it?.name || it?.deskripsi || it?.item || '';
       const qty = Math.max(1, Number(it?.qty ?? it?.quantity ?? 1) || 1);
-      const harga = parsePriceValue(it?.harga ?? it?.price ?? it?.total ?? it?.amount ?? 0);
+      const rawHarga = it?.harga ?? it?.price ?? it?.total ?? it?.amount ?? 0;
+      const parsedHarga = parsePriceValue(rawHarga);
+      const harga = parsedHarga > 0 ? parsedHarga : Math.max(0, Number(rawHarga) || 0);
       if (!nama && harga <= 0) return null;
       return {
         id: it?.id || `OCR-API-${Date.now()}-${idx}`,
@@ -148,13 +172,16 @@ function normalizeBackendOcrPayload(payload, fallbackRawText = '') {
     .filter(Boolean);
 
   const items = normalizedItems.length > 0 ? normalizedItems : parsedFromText.items;
-  if (items.length === 0 && parsePriceValue(data.total ?? data.totalAmount) > 0) {
+  const rawTotal = data.total ?? data.totalAmount ?? 0;
+  const fallbackTotal = parsePriceValue(rawTotal) || Math.max(0, Number(rawTotal) || 0);
+
+  if (items.length === 0 && fallbackTotal > 0) {
     items.push({
       id: `OCR-TOTAL-${Date.now()}`,
       type: 'servis',
       nama: 'Total Nota Hasil OCR',
       qty: 1,
-      harga: parsePriceValue(data.total ?? data.totalAmount),
+      harga: fallbackTotal,
     });
   }
 
@@ -169,6 +196,27 @@ function normalizeBackendOcrPayload(payload, fallbackRawText = '') {
     items,
     rawText,
   };
+}
+
+async function preprocessImageForOcr(imageUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const scale = img.width < 1200 ? 1200 / img.width : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(imageUrl);
+
+      ctx.filter = 'grayscale(100%) contrast(165%) brightness(108%)';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(imageUrl);
+    img.src = imageUrl;
+  });
 }
 
 export default function OcrNotaKasir() {
@@ -273,14 +321,18 @@ export default function OcrNotaKasir() {
           clearInterval(progressTimer);
           setScanProgress(100);
           const parsed = normalizeBackendOcrPayload(payload);
-          applyParsedResult({ ...parsed, rawText: parsed.rawText || JSON.stringify(payload, null, 2) });
+          applyParsedResult({
+            ...parsed,
+            rawText: parsed.rawText || JSON.stringify(payload, null, 2),
+          });
           return;
         }
       }
 
+      const processedSrc = await preprocessImageForOcr(previewUrl);
       const tesseractModule = await import(/* @vite-ignore */ 'tesseract.js');
       const worker = await tesseractModule.createWorker('ind+eng');
-      const result = await worker.recognize(previewUrl);
+      const result = await worker.recognize(processedSrc);
       const detectedText = (result?.data?.text || '').trim();
       await worker.terminate();
 
