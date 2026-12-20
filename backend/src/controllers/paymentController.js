@@ -14,7 +14,7 @@ const createPayment = async (req, res) => {
   const cashierId = Number(req.user?.id);
 
   const methods = {
-    QRIS: { db: 'qris', midtrans: 'qris' },
+    QRIS: { db: 'qris', midtrans: 'other_qris' },
     'VA BCA': { db: 'virtual_account', midtrans: 'bca_va' },
   };
 
@@ -555,38 +555,210 @@ const handlePaymentNotification = async (req, res) => {
 };
 
 const getPaymentStatus = async (req, res) => {
+  let client;
+
   try {
     const orderId = req.params.order_id;
 
-    const result = await pool.query(
-      `SELECT
-        t.invoice_number,
-        t.payment_status,
-        p.transaction_status
+    // Ambil status terbaru langsung dari Midtrans.
+    const midtrans = await snap.transaction.status(orderId);
+
+    const paymentStatus = midtrans.transaction_status;
+    const fraudStatus = midtrans.fraud_status;
+
+    let newStatus = null;
+
+    if (
+      paymentStatus === 'settlement' ||
+      (paymentStatus === 'capture' && fraudStatus === 'accept')
+    ) {
+      newStatus = 'paid';
+    } else if (
+      paymentStatus === 'deny' ||
+      paymentStatus === 'expire'
+    ) {
+      newStatus = 'failed';
+    } else if (paymentStatus === 'cancel') {
+      newStatus = 'cancelled';
+    } else if (paymentStatus === 'pending' || paymentStatus === 'capture') {
+      newStatus = 'pending';
+    }
+
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    const result = await client.query(
+      `SELECT t.id, t.invoice_number, t.cashier_id, t.payment_status,
+              p.id AS payment_id, p.gross_amount
        FROM app.transactions t
        JOIN app.payments p ON p.id = t.payment_id
-       WHERE t.invoice_number = $1`,
+       WHERE t.invoice_number = $1
+       FOR UPDATE OF t, p`,
       [orderId]
     );
 
     if (!result.rows.length) {
+      await client.query('ROLLBACK');
       return res.status(404).json({
         success: false,
         message: 'Transaksi tidak ditemukan.',
       });
     }
 
+    const transaction = result.rows[0];
+
+    const midtransAmount = Number(midtrans.gross_amount);
+    const databaseAmount = Number(transaction.gross_amount);
+
+    if (
+      !Number.isFinite(midtransAmount) ||
+      !Number.isFinite(databaseAmount) ||
+      Math.abs(midtransAmount - databaseAmount) > 0.001
+    ) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Nominal pembayaran tidak sesuai.',
+      });
+    }
+
+    // Jangan memproses ulang transaksi yang sudah dibayar.
+    if (
+      transaction.payment_status === 'paid' ||
+      !['pending'].includes(transaction.payment_status)
+    ) {
+      await client.query('COMMIT');
+      return res.status(200).json({
+        success: true,
+        data: {
+          invoice_number: orderId,
+          payment_status: transaction.payment_status,
+          transaction_status: paymentStatus,
+        },
+      });
+    }
+
+    const itemsResult = await client.query(
+      `SELECT spare_part_id, item_name, quantity
+       FROM app.transaction_items
+       WHERE transaction_id = $1
+         AND item_type = 'spare_part'
+         AND spare_part_id IS NOT NULL`,
+      [transaction.id]
+    );
+
+    if (newStatus === 'paid') {
+      for (const item of itemsResult.rows) {
+        const updateResult = await client.query(
+          `UPDATE app.spare_parts
+           SET stock = stock - $1,
+               reserved_stock = reserved_stock - $1,
+               updated_at = NOW()
+           WHERE id = $2
+             AND is_active = TRUE
+             AND stock >= $1
+             AND reserved_stock >= $1
+           RETURNING id`,
+          [item.quantity, item.spare_part_id]
+        );
+
+        if (updateResult.rowCount !== 1) {
+          throw new Error(
+            'Stok atau reservasi ' + item.item_name + ' tidak valid.'
+          );
+        }
+
+        await client.query(
+          `INSERT INTO app.stock_movements (
+            spare_part_id, user_id, movement_type, quantity, notes
+          )
+          VALUES ($1, $2, 'out', $3, $4)`,
+          [
+            item.spare_part_id,
+            transaction.cashier_id,
+            item.quantity,
+            'Penjualan ' + orderId,
+          ]
+        );
+      }
+
+      await client.query(
+        `UPDATE app.transactions
+         SET payment_status = 'paid',
+             paid_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [transaction.id]
+      );
+    } else if (newStatus === 'failed' || newStatus === 'cancelled') {
+      for (const item of itemsResult.rows) {
+        const releaseResult = await client.query(
+          `UPDATE app.spare_parts
+           SET reserved_stock = reserved_stock - $1,
+               updated_at = NOW()
+           WHERE id = $2
+             AND reserved_stock >= $1
+           RETURNING id`,
+          [item.quantity, item.spare_part_id]
+        );
+
+        if (releaseResult.rowCount !== 1) {
+          throw new Error(
+            'Gagal melepas reservasi stok ' + item.item_name + '.'
+          );
+        }
+      }
+
+      await client.query(
+        `UPDATE app.transactions
+         SET payment_status = $1, updated_at = NOW()
+         WHERE id = $2`,
+        [newStatus, transaction.id]
+      );
+    }
+
+    await client.query(
+      `UPDATE app.payments
+       SET transaction_status = $1,
+           payment_type = $2,
+           updated_at = NOW()
+       WHERE id = $3`,
+      [paymentStatus, midtrans.payment_type || null, transaction.payment_id]
+    );
+
+    await client.query('COMMIT');
+
+    if (newStatus === 'paid') {
+      analyzeTransactionAnomaly(transaction.id).catch((error) => {
+        console.error('Anomaly background error:', error.message);
+      });
+    }
+
     return res.status(200).json({
       success: true,
-      data: result.rows[0],
+      data: {
+        invoice_number: orderId,
+        payment_status: newStatus || transaction.payment_status,
+        transaction_status: paymentStatus,
+      },
     });
   } catch (error) {
+    if (client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Status rollback:', rollbackError.message);
+      }
+    }
+
     console.error('Get payment status error:', error.message);
 
     return res.status(500).json({
       success: false,
       message: 'Gagal memeriksa status pembayaran.',
     });
+  } finally {
+    if (client) client.release();
   }
 };
 
@@ -595,6 +767,7 @@ module.exports = {
   handlePaymentNotification,
   getPaymentStatus,
 };
+
 
 
 

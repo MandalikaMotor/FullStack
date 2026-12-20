@@ -31,6 +31,7 @@ import {
 } from 'recharts';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomDatePicker from '../../components/CustomDatePicker';
+import api from '../../services/api';
 
 function createEmptyReportPeriod(label) {
   return {
@@ -194,7 +195,7 @@ function drawCanvasHeader(ctx, width, periodText, printedDateText, logoImg = nul
 
   ctx.fillStyle = '#260000';
   ctx.font = '700 17px sans-serif';
-  ctx.fillText('Laporan Transaksi Kasir', 132, 92);
+  ctx.fillText('Laporan Transaksi', 132, 92);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#8C0000';
@@ -395,9 +396,7 @@ function buildFullCashierReportCanvases({
   ctx.fillText('Rincian per Kategori', rx + 20, y + 30);
 
   const categories = [
-    { nama: 'Servis', persen: data.omzet > 0 ? '58%' : '0%', nilai: Math.round(data.omzet * 0.58) },
-    { nama: 'Suku cadang', persen: data.omzet > 0 ? '27%' : '0%', nilai: Math.round(data.omzet * 0.27) },
-    { nama: 'Oli', persen: data.omzet > 0 ? '15%' : '0%', nilai: Math.round(data.omzet * 0.15) },
+    { nama: 'Klasifikasi transaksi', persen: '?', nilai: 'Belum tersedia' },
   ];
 
   let ty = y + 66;
@@ -429,7 +428,7 @@ function buildFullCashierReportCanvases({
     ctx.textAlign = 'right';
     ctx.fillStyle = '#260000';
     ctx.font = '800 14px sans-serif';
-    ctx.fillText(formatRupiah(cat.nilai), rx + rightW - 18, ty, 130);
+    ctx.fillText(cat.nilai, rx + rightW - 18, ty, 130);
   });
 
   y += rowH + 24;
@@ -972,32 +971,14 @@ function ReportSummarySection({
               <table className="w-full text-left text-[10px]">
                 <thead>
                   <tr className="text-[#8C0000] border-b border-gray-100 font-bold">
-                    <th className="py-1">KATEGORI</th>
-                    <th className="py-1">PERSENTASE</th>
-                    <th className="py-1 text-right">PENDAPATAN</th>
+                    <th className="py-2 w-1/2">KATEGORI</th>
+                    <th className="py-2 text-center">STATUS DATA</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   <tr>
-                    <td className="py-2 font-bold text-[#260000]">Servis</td>
-                    <td className="py-2 text-gray-500">{previewData.omzet > 0 ? '58%' : '0%'}</td>
-                    <td className="py-2 text-right font-extrabold text-[#260000]">
-                      {formatRupiah(Math.round(previewData.omzet * 0.58))}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-bold text-[#260000]">Suku cadang</td>
-                    <td className="py-2 text-gray-500">{previewData.omzet > 0 ? '27%' : '0%'}</td>
-                    <td className="py-2 text-right font-extrabold text-[#260000]">
-                      {formatRupiah(Math.round(previewData.omzet * 0.27))}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 font-bold text-[#260000]">Oli</td>
-                    <td className="py-2 text-gray-500">{previewData.omzet > 0 ? '15%' : '0%'}</td>
-                    <td className="py-2 text-right font-extrabold text-[#260000]">
-                      {formatRupiah(Math.round(previewData.omzet * 0.15))}
-                    </td>
+                    <td className="py-3 font-bold text-[#260000]">Klasifikasi transaksi</td>
+                    <td className="py-3 text-center font-semibold text-gray-500">Belum tersedia</td>
                   </tr>
                 </tbody>
               </table>
@@ -1150,6 +1131,10 @@ export default function LaporanTransaksi() {
     year: 'numeric',
   }).format(new Date());
 
+  const [transactions, setTransactions] = useState([]);
+  const [loadingTransactions, setLoadingTransactions] = useState(true);
+  const [transactionError, setTransactionError] = useState('');
+
   const [logoImg, setLogoImg] = useState(null);
   const [activeKpi, setActiveKpi] = useState('pendapatan');
   const [trxSearch, setTrxSearch] = useState('');
@@ -1176,52 +1161,159 @@ export default function LaporanTransaksi() {
     loadLogoImage('/logo-mandalika.png').then(setLogoImg);
   }, []);
 
-  const activePeriodKey = isOwner ? (period === 'custom' ? 'bulanan' : period) : 'harian';
-  const currentData = EMPTY_DATA_BY_PERIOD[activePeriodKey];
 
-  const previewPeriodKey = isOwner
-    ? pdfPeriod === 'custom'
-      ? 'bulanan'
-      : pdfPeriod
-    : 'harian';
-  const previewData = EMPTY_DATA_BY_PERIOD[previewPeriodKey];
+  useEffect(() => {
+    let mounted = true;
+
+    const loadTransactions = async () => {
+      try {
+        setLoadingTransactions(true);
+        const response = await api.get('/transactions');
+        const rows = Array.isArray(response.data)
+          ? response.data
+          : response.data?.data || [];
+
+        if (mounted) {
+          setTransactions(rows);
+          setTransactionError('');
+        }
+      } catch (error) {
+        console.error('Gagal memuat laporan transaksi:', error);
+        if (mounted) setTransactionError('Gagal mengambil data transaksi.');
+      } finally {
+        if (mounted) setLoadingTransactions(false);
+      }
+    };
+
+    loadTransactions();
+    return () => { mounted = false; };
+  }, []);
+
+  const reportDate = (value) => {
+    if (!value) return '';
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(value));
+  };
+
+  const makeReportData = (periodKey, fromDate, toDate) => {
+    const today = reportDate(new Date());
+    let from = fromDate || today;
+    let to = toDate || today;
+    let label = 'Rentang Tanggal';
+
+    if (periodKey === 'harian') {
+      from = today;
+      to = today;
+      label = 'Hari Ini';
+    } else if (periodKey === 'mingguan') {
+      const d = new Date(today + 'T00:00:00+07:00');
+      d.setDate(d.getDate() - 6);
+      from = reportDate(d);
+      to = today;
+      label = '7 Hari Terakhir';
+    } else if (periodKey === 'bulanan') {
+      from = today.slice(0, 7) + '-01';
+      to = today;
+      label = 'Bulan Ini';
+    }
+
+    const rows = transactions.filter((trx) => {
+      const date = reportDate(trx.isoDate || trx.tanggalIso);
+      return date && date >= from && date <= to;
+    });
+
+    const paid = rows.filter((trx) => trx.status === 'Lunas');
+    const omzet = paid.reduce((sum, trx) => sum + Number(trx.total || 0), 0);
+    const highest = [...paid].sort(
+      (a, b) => Number(b.total || 0) - Number(a.total || 0)
+    )[0];
+
+    const chartMap = {};
+    paid.forEach((trx) => {
+      const date = reportDate(trx.isoDate || trx.tanggalIso);
+      const hour = (trx.waktu || '').slice(0, 2);
+      const key = periodKey === 'harian' && /^\d{2}$/.test(hour)
+        ? hour + ':00'
+        : date;
+
+      chartMap[key] = (chartMap[key] || 0) + Number(trx.total || 0);
+    });
+
+    return {
+      label,
+      omzet,
+      pertumbuhan: 'Berdasarkan transaksi aktual',
+      totalTrx: rows.length,
+      lunasTrx: paid.length,
+      menungguTrx: rows.filter(t => t.status === 'Menunggu').length,
+      batalTrx: rows.filter(t => ['Dibatalkan', 'Gagal'].includes(t.status)).length,
+      rataRata: paid.length ? omzet / paid.length : 0,
+      rataServisRingan: 0,
+      rataServisBesar: 0,
+      rataSparepart: 0,
+      tertinggi: highest ? Number(highest.total || 0) : 0,
+      ketTertinggi: highest
+        ? (highest.pelanggan || '-') + ' ? ' + (highest.id || '-')
+        : '-',
+      chart: Object.entries(chartMap)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, nilai]) => ({
+          label: date.includes(':') ? date : date.slice(8, 10),
+          nilai,
+        })),
+      transactions: rows.map(t => ({
+        nota: t.id || t.fullId || '-',
+        pelanggan: t.pelanggan || '-',
+        kendaraan: t.kendaraan || '-',
+        layanan: (t.items || []).map(i => i.deskripsi).filter(Boolean).join(', ') || '-',
+        waktu: t.waktu || '-',
+        status: t.status || '-',
+        total: Number(t.total || 0),
+        metode: t.metode || '-',
+        items: t.items || [],
+      })),
+    };
+  };
+
+  const activePeriodKey = isOwner ? period : 'harian';
+  const currentData = makeReportData(
+    activePeriodKey,
+    period === 'custom' ? startDate : undefined,
+    period === 'custom' ? endDate : undefined
+  );
+
+  const previewPeriodKey = isOwner ? pdfPeriod : 'harian';
+  const previewData = makeReportData(
+    previewPeriodKey,
+    pdfPeriod === 'custom' ? pdfStartDate : undefined,
+    pdfPeriod === 'custom' ? pdfEndDate : undefined
+  );
 
   const getPaymentBreakdown = (data) => {
-    const hasTrx = data.totalTrx > 0;
-    const qrisTrx = hasTrx ? Math.round(data.totalTrx * 0.52) : 0;
-    const tunaiTrx = hasTrx ? Math.round(data.totalTrx * 0.31) : 0;
-    const vaTrx = hasTrx ? Math.max(0, data.totalTrx - qrisTrx - tunaiTrx) : 0;
+    return ['QRIS', 'Tunai', 'Virtual Account'].map((method, index) => {
+      const matching = data.transactions.filter(
+        trx => trx.status === 'Lunas' && trx.metode === method
+      );
+      const nominal = matching.reduce(
+        (sum, trx) => sum + Number(trx.total || 0), 0
+      );
+      const persen = data.omzet
+        ? Math.round((nominal / data.omzet) * 100)
+        : 0;
 
-    const qrisNominal = Math.round(data.omzet * 0.52);
-    const tunaiNominal = Math.round(data.omzet * 0.31);
-    const vaNominal = Math.max(0, data.omzet - qrisNominal - tunaiNominal);
-
-    return [
-      {
-        nama: 'QRIS',
-        persen: hasTrx ? 52 : 0,
-        trx: qrisTrx,
-        nominal: qrisNominal,
-        color: 'bg-[#8C0000]',
-        barWidth: hasTrx ? 'w-[78%]' : 'w-0',
-      },
-      {
-        nama: 'Tunai',
-        persen: hasTrx ? 31 : 0,
-        trx: tunaiTrx,
-        nominal: tunaiNominal,
-        color: 'bg-[#FFE100]',
-        barWidth: hasTrx ? 'w-[52%]' : 'w-0',
-      },
-      {
-        nama: 'Virtual Account',
-        persen: hasTrx ? 17 : 0,
-        trx: vaTrx,
-        nominal: vaNominal,
-        color: 'bg-[#260000]',
-        barWidth: hasTrx ? 'w-[30%]' : 'w-0',
-      },
-    ];
+      return {
+        nama: method,
+        trx: matching.length,
+        nominal,
+        persen,
+        color: ['bg-[#8C0000]', 'bg-[#FFE100]', 'bg-[#260000]'][index],
+        barWidth: persen > 0 ? 'w-full' : 'w-0',
+      };
+    });
   };
 
   const currentPayments = getPaymentBreakdown(currentData);
@@ -1301,7 +1393,7 @@ export default function LaporanTransaksi() {
 
   const handleDownloadPdf = async () => {
     const loadedLogo = logoImg || (await loadLogoImage('/logo-mandalika.png'));
-    const cashierDailyData = EMPTY_DATA_BY_PERIOD.harian;
+    const cashierDailyData = makeReportData('harian');
     const targetData = !isOwner ? cashierDailyData : previewData;
     const targetPayments = getPaymentBreakdown(targetData);
     const targetPeriodText = !isOwner ? todayReadable : activePeriodText;
@@ -1325,7 +1417,7 @@ export default function LaporanTransaksi() {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
     link.href = url;
-    link.download = `laporan-transaksi-kasir-${slugPeriod || 'hari-ini'}.pdf`;
+    link.download = `laporan-transaksi-${isOwner ? 'owner' : 'kasir'}-${slugPeriod || 'hari-ini'}.pdf`;
     document.body.appendChild(link);
     link.click();
     link.remove();

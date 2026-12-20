@@ -6,6 +6,7 @@ const cors = require('cors');
 const app = express();
 
 const authRoutes = require('./routes/authRoutes');
+const kasirRoutes = require('./routes/kasirRoutes');
 const sparePartRoutes = require('./routes/sparePartRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const transactionRoutes = require('./routes/transactionRoutes');
@@ -24,6 +25,7 @@ app.get('/', (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/kasir', kasirRoutes);
 app.use('/api/spare-parts', sparePartRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/transactions', transactionRoutes);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+﻿import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BarChart,
@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { getSpareparts } from '../../utils/sparepartStore';
 import { formatRupiah } from '../../utils/formatRupiah';
+import api from '../../services/api';
 import DashboardKasir from '../kasir/DashboardKasir';
 
 const MONTHS_ID = [
@@ -448,7 +449,19 @@ export default function DashboardOwner() {
   const [activeCard, setActiveCard] = useState('pendapatan');
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [lowStockItems, setLowStockItems] = useState([]);
-  const [recentTransactions] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const recentTransactions = useMemo(() => [...transactions]
+    .sort((a, b) => new Date(b.isoDate || b.tanggalIso) - new Date(a.isoDate || a.tanggalIso))
+    .slice(0, 10)
+    .map((trx) => ({
+      nota: trx.id || trx.fullId || '-',
+      waktu: trx.waktu || '-',
+      kasir: trx.kasir || '-',
+      metode: trx.metode || '-',
+      pelanggan: trx.pelanggan || 'Pelanggan Umum',
+      total: Number(trx.total) || 0,
+      status: trx.status || '-',
+    })), [transactions]);
 
   const loadLowStock = () => {
     const all = getSpareparts() || [];
@@ -465,31 +478,201 @@ export default function DashboardOwner() {
     return () => window.removeEventListener('spareparts-updated', loadLowStock);
   }, []);
 
+
+  useEffect(() => {
+    let active = true;
+
+    const loadTransactions = async () => {
+      try {
+        const response = await api.get('/transactions');
+        const rows = Array.isArray(response.data)
+          ? response.data
+          : response.data?.data;
+
+        if (!active || !Array.isArray(rows)) return;
+
+        setTransactions(rows);
+      } catch (error) {
+        console.error('Gagal memuat transaksi dashboard owner:', error);
+      }
+    };
+
+    loadTransactions();
+    window.addEventListener('transactions-updated', loadTransactions);
+    const interval = window.setInterval(loadTransactions, 15000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('transactions-updated', loadTransactions);
+      window.clearInterval(interval);
+    };
+  }, []);
   const currentPeriod = useMemo(() => {
-    if (period === 'Hari') {
-      return createEmptyPeriodData(`Hari Ini · ${formatDateIndo(todayIso)}`);
+    const parseDate = (trx) => {
+      const value = trx.isoDate || trx.tanggalIso;
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? null : date;
+    };
+
+    const today = new Date();
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const weekStart = new Date(startOfToday);
+    weekStart.setDate(weekStart.getDate() - 6);
+
+    let label = '';
+    let filtered = transactions.filter((trx) => {
+      const date = parseDate(trx);
+      if (!date) return false;
+
+      if (period === 'Hari') return date >= startOfToday && date <= today;
+
+      if (period === 'Minggu') return date >= weekStart && date <= today;
+
+      if (period === 'Bulan') {
+        return date.getFullYear() === today.getFullYear() &&
+          date.getMonth() === today.getMonth();
+      }
+
+      if (period === 'Tahun') {
+        return date.getFullYear() === Number(selectedYear);
+      }
+
+      if (rangeScope === 'Tanggal') {
+        const from = new Date(`${rangeDateFrom}T00:00:00`);
+        const to = new Date(`${rangeDateTo}T23:59:59.999`);
+        return date >= from && date <= to;
+      }
+
+      if (rangeScope === 'Bulan') {
+        const [fromYear, fromMonth] = rangeMonthFrom.split('-').map(Number);
+        const [toYear, toMonth] = rangeMonthTo.split('-').map(Number);
+        const from = new Date(fromYear, fromMonth - 1, 1);
+        const to = new Date(toYear, toMonth, 0, 23, 59, 59, 999);
+        return date >= from && date <= to;
+      }
+
+      return date.getFullYear() >= Number(rangeYearFrom) &&
+        date.getFullYear() <= Number(rangeYearTo);
+    });
+
+    if (period === 'Hari') label = `Hari Ini · ${formatDateIndo(todayIso)}`;
+    else if (period === 'Minggu') label = '7 Hari Terakhir';
+    else if (period === 'Bulan') label = `Periode: ${formatMonthIndo(currentYm)}`;
+    else if (period === 'Tahun') label = `Periode: Tahun ${selectedYear}`;
+    else if (rangeScope === 'Tanggal') {
+      label = `Rentang Tanggal: ${formatDateIndo(rangeDateFrom)} s/d ${formatDateIndo(rangeDateTo)}`;
+    } else if (rangeScope === 'Bulan') {
+      label = `Rentang Bulan: ${formatMonthIndo(rangeMonthFrom)} s/d ${formatMonthIndo(rangeMonthTo)}`;
+    } else {
+      label = `Rentang Tahun: ${rangeYearFrom} s/d ${rangeYearTo}`;
     }
-    if (period === 'Minggu') {
-      return createEmptyPeriodData('7 Hari Terakhir');
-    }
-    if (period === 'Bulan') {
-      return createEmptyPeriodData(`Periode: ${formatMonthIndo(currentYm)}`);
-    }
-    if (period === 'Tahun') {
-      return createEmptyPeriodData(`Periode: Tahun ${selectedYear}`);
-    }
-    if (rangeScope === 'Tanggal') {
-      return createEmptyPeriodData(
-        `Rentang Tanggal: ${formatDateIndo(rangeDateFrom)} s/d ${formatDateIndo(rangeDateTo)}`
-      );
-    }
-    if (rangeScope === 'Bulan') {
-      return createEmptyPeriodData(
-        `Rentang Bulan: ${formatMonthIndo(rangeMonthFrom)} s/d ${formatMonthIndo(rangeMonthTo)}`
-      );
-    }
-    return createEmptyPeriodData(`Rentang Tahun: ${rangeYearFrom} s/d ${rangeYearTo}`);
+
+    const paid = filtered.filter((trx) => trx.status === 'Lunas');
+    const total = paid.reduce((sum, trx) => sum + (Number(trx.total) || 0), 0);
+    const count = filtered.length;
+    const average = paid.length ? total / paid.length : 0;
+
+    const methods = [
+      { nama: 'QRIS', fill: '#8C0000' },
+      { nama: 'Tunai', fill: '#FFE100' },
+      { nama: 'Virtual Account', fill: '#260000' },
+    ];
+
+    const methodTotals = methods.map((method) => ({
+      ...method,
+      nominal: paid
+        .filter((trx) => trx.metode === method.nama)
+        .reduce((sum, trx) => sum + (Number(trx.total) || 0), 0),
+    })).filter((method) => method.nominal > 0);
+
+    const methodDonut = methodTotals.map((method) => ({
+      ...method,
+      persen: total ? Math.round((method.nominal / total) * 100) : 0,
+    }));
+
+    const sparepartTotals = {};
+    const busyHours = {};
+    const trendTotals = {};
+
+    paid.forEach((trx) => {
+      const date = parseDate(trx);
+      if (!date) return;
+
+      const hour = `${String(date.getHours()).padStart(2, '0')}:00`;
+      busyHours[hour] = (busyHours[hour] || 0) + 1;
+
+      let trendKey;
+      let trendLabel;
+
+      if (period === 'Tahun' || (period === 'Rentang' && rangeScope === 'Tahun')) {
+        trendKey = `${date.getFullYear()}-${date.getMonth()}`;
+        trendLabel = MONTHS_ID[date.getMonth()];
+      } else if (period === 'Bulan' || (period === 'Rentang' && rangeScope === 'Bulan')) {
+        trendKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+        trendLabel = String(date.getDate());
+      } else {
+        trendKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+        trendLabel = `${date.getDate()} ${MONTHS_ID[date.getMonth()]}`;
+      }
+
+      if (!trendTotals[trendKey]) {
+        trendTotals[trendKey] = { label: trendLabel, nilai: 0 };
+      }
+      trendTotals[trendKey].nilai += Number(trx.total) || 0;
+
+      (Array.isArray(trx.items) ? trx.items : []).forEach((item) => {
+        const name = item.deskripsi || item.nama || 'Barang';
+        const qty = Number(item.qty) || 0;
+        sparepartTotals[name] = (sparepartTotals[name] || 0) + qty;
+      });
+    });
+
+    const trend = Object.values(trendTotals).map((item) => ({
+      ...item,
+      nilai: Number((item.nilai / 1000000).toFixed(3)),
+    }));
+
+    const peak = trend.reduce(
+      (best, item) => item.nilai > (best?.nilai ?? -1) ? item : best,
+      null
+    );
+
+    const busy = Object.entries(busyHours)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([jam, jumlah]) => ({ jam, jumlah, isPeak: false }));
+
+    const peakBusy = busy.reduce(
+      (best, item) => item.jumlah > (best?.jumlah ?? 0) ? item : best,
+      null
+    );
+
+    if (peakBusy) peakBusy.isPeak = true;
+
+    const topSpareparts = Object.entries(sparepartTotals)
+      .map(([nama, terjual]) => ({ nama, terjual }))
+      .sort((a, b) => b.terjual - a.terjual)
+      .slice(0, 5);
+
+    return {
+      periodeLabel: label,
+      totalPendapatan: total,
+      totalPendapatanShort: formatRupiah(total),
+      deltaPendapatan: 'Total transaksi lunas',
+      jumlahTransaksi: `${count} Nota`,
+      deltaTransaksi: `${paid.length} nota lunas`,
+      rataNilaiNota: formatRupiah(average),
+      deltaRata: '-',
+      trenPendapatan: trend,
+      peakLabel: peak ? `Puncak ${peak.label}` : 'Belum ada data',
+      peakPoint: peak,
+      metodeDonut: methodDonut,
+      topSpareparts,
+      kategoriPendapatan: [],
+      jamRamai: busy,
+      peakJamLabel: peakBusy ? `Puncak ${peakBusy.jam}` : 'Belum ada data',
+    };
   }, [
+    transactions,
     period,
     selectedYear,
     rangeScope,
@@ -502,7 +685,6 @@ export default function DashboardOwner() {
     todayIso,
     currentYm,
   ]);
-
   if (currentUser.role !== 'owner') {
     return <DashboardKasir />;
   }
@@ -547,7 +729,7 @@ export default function DashboardOwner() {
       id: 'transaksi',
       title: 'Total Transaksi',
       value: currentPeriod.jumlahTransaksi,
-      subtitle: `${currentPeriod.deltaTransaksi} · Rata-rata ${currentPeriod.rataNilaiNota}`,
+      subtitle: `${currentPeriod.deltaTransaksi} Â· Rata-rata ${currentPeriod.rataNilaiNota}`,
       isAlert: false,
     },
     {
@@ -561,7 +743,7 @@ export default function DashboardOwner() {
 
   const displayedTransactions = recentTransactions.filter((t) => {
     if (methodFilter === 'Semua') return true;
-    if (methodFilter === 'VA') return t.metode === 'Transfer' || (t.metode || '').startsWith('VA');
+    if (methodFilter === 'VA') return t.metode === 'Virtual Account' || t.metode === 'Transfer' || (t.metode || '').startsWith('VA');
     return t.metode === methodFilter;
   });
 
@@ -586,7 +768,7 @@ export default function DashboardOwner() {
         <div>
           <h2 className="text-xl font-extrabold text-[#260000]">Main Dashboard</h2>
           <p className="text-xs text-[#260000]/65 mt-0.5">
-            {currentPeriod.periodeLabel} · Klik kartu di bawah untuk memfokuskan bagian terkait
+            {currentPeriod.periodeLabel} Â· Klik kartu di bawah untuk memfokuskan bagian terkait
           </p>
         </div>
 
@@ -1258,3 +1440,5 @@ export default function DashboardOwner() {
     </div>
   );
 }
+
+

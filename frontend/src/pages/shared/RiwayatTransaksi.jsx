@@ -31,6 +31,131 @@ const METHOD_FILTER_OPTIONS = [
 
 const YEAR_FILTER_OPTIONS = ['2024', '2025', '2026', '2027'];
 
+function printReceiptCopy(receipt) {
+  if (!receipt || typeof window === 'undefined') return;
+
+  const escapeHtml = (val) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const notaCode = receipt.fullId || receipt.id || '-';
+  const subtotal = Number(receipt.total ?? receipt.subtotal ?? 0) || 0;
+  const tunai = Number(receipt.tunaiDiterima ?? receipt.tunai ?? 0) || 0;
+  const kembalian = Math.max(0, tunai - subtotal);
+
+  const itemsHtml = (receipt.items || [])
+    .map((item) => {
+      const nama = item.deskripsi || item.nama || '-';
+      const qty = Number(item.qty) || 1;
+      const harga = Number(item.harga) || 0;
+      return `
+        <div class="item">
+          <div class="item-name">${escapeHtml(nama)}</div>
+          <div class="row muted">
+            <span>${escapeHtml(qty)} x ${escapeHtml(formatRupiah(harga))}</span>
+            <span>${escapeHtml(formatRupiah(qty * harga))}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const cashHtml =
+    receipt.metode === 'Tunai' && receipt.status === 'Lunas'
+      ? `
+        <div class="row"><span>Tunai diterima</span><span>${escapeHtml(formatRupiah(tunai))}</span></div>
+        <div class="row"><span>Kembalian</span><span>${escapeHtml(formatRupiah(kembalian))}</span></div>
+      `
+      : '';
+
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Struk ${escapeHtml(notaCode)}</title>
+  <style>
+    @page { size: 80mm auto; margin: 6mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: #111;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .receipt { width: 100%; max-width: 72mm; margin: 0 auto; }
+    .center { text-align: center; }
+    .title { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .muted { color: #555; font-size: 10px; }
+    .hr { border-top: 1px dashed #666; margin: 8px 0; }
+    .row { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; }
+    .item { margin: 5px 0; }
+    .item-name { font-weight: 600; }
+    .total { font-size: 12px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="receipt">
+    <div class="center">
+      <div class="title">Mandalika Motor</div>
+      <div class="muted">Struk Pembayaran Servis</div>
+      <div class="muted">No: ${escapeHtml(notaCode)}</div>
+      <div class="muted">${escapeHtml(receipt.tanggal || '')}${receipt.waktu ? ` · ${escapeHtml(receipt.waktu)}` : ''}</div>
+    </div>
+    <div class="hr"></div>
+    <div class="row"><span>Kasir</span><span>${escapeHtml(receipt.kasir || '-')}</span></div>
+    <div class="row"><span>Pelanggan</span><span>${escapeHtml(receipt.pelanggan || 'Pelanggan Umum')}</span></div>
+    <div class="row"><span>Kendaraan</span><span>${escapeHtml(receipt.kendaraan || 'Motor')}</span></div>
+    <div class="row"><span>Metode</span><span>${escapeHtml(receipt.metode || 'Tunai')} · ${escapeHtml(receipt.status || 'Lunas')}</span></div>
+    <div class="hr"></div>
+    ${itemsHtml}
+    <div class="hr"></div>
+    <div class="row total"><span>TOTAL</span><span>${escapeHtml(formatRupiah(subtotal))}</span></div>
+    ${cashHtml}
+    <div class="hr"></div>
+    <div class="center muted">Terima kasih telah servis di Mandalika Motor.</div>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc || !iframe.contentWindow) {
+    document.body.removeChild(iframe);
+    return;
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const cleanup = () => {
+    setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 300);
+  };
+
+  iframe.contentWindow.onafterprint = cleanup;
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    cleanup();
+  }, 150);
+}
+
 function parseDateSafe(value) {
   if (!value) return null;
   const d = new Date(value);
@@ -686,18 +811,10 @@ export default function RiwayatTransaksi() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-2">
-                <button
+              <div className="grid grid-cols-2 gap-2 pt-2">
+<button
                   type="button"
-                  onClick={() => handleShareWhatsApp(selectedNota)}
-                  className="py-2.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <MessageCircle size={15} />
-                  <span>WhatsApp</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
+                  onClick={() => printReceiptCopy(selectedNota)}
                   className="py-2.5 rounded-full border-2 border-[#8C0000] text-[#8C0000] hover:bg-[#8C0000] hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Download size={15} />
@@ -705,7 +822,7 @@ export default function RiwayatTransaksi() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => printReceiptCopy(selectedNota)}
                   className="py-2.5 rounded-full border-2 border-[#8C0000] text-[#8C0000] hover:bg-[#8C0000] hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Printer size={15} />

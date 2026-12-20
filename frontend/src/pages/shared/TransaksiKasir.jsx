@@ -44,6 +44,124 @@ const PAYMENT_METHODS = [
 
 const MODAL_SHADOW_STYLE = { boxShadow: '0 22px 55px rgba(0, 0, 0, 0.55)' };
 
+function printReceiptCopy(receipt) {
+  if (!receipt || typeof window === 'undefined') return;
+
+  const escapeHtml = (val) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const itemsHtml = (receipt.items || [])
+    .map(
+      (it) => `
+        <div class="item">
+          <div class="item-name">${escapeHtml(it.nama)}</div>
+          <div class="row muted">
+            <span>${escapeHtml(it.qty)} x ${escapeHtml(formatRupiah(it.harga))}</span>
+            <span>${escapeHtml(formatRupiah((Number(it.harga) || 0) * (Number(it.qty) || 1)))}</span>
+          </div>
+        </div>
+      `
+    )
+    .join('');
+
+  const cashHtml =
+    receipt.metode === 'Tunai'
+      ? `
+        <div class="row"><span>Tunai</span><span>${escapeHtml(formatRupiah(receipt.tunai))}</span></div>
+        <div class="row"><span>Kembalian</span><span>${escapeHtml(formatRupiah(receipt.kembalian))}</span></div>
+      `
+      : '';
+
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Struk ${escapeHtml(receipt.nota)}</title>
+  <style>
+    @page { size: 80mm auto; margin: 6mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: #111;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .receipt { width: 100%; max-width: 72mm; margin: 0 auto; }
+    .center { text-align: center; }
+    .title { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .muted { color: #555; font-size: 10px; }
+    .hr { border-top: 1px dashed #666; margin: 8px 0; }
+    .row { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; }
+    .item { margin: 5px 0; }
+    .item-name { font-weight: 600; }
+    .total { font-size: 12px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="receipt">
+    <div class="center">
+      <div class="title">Mandalika Motor</div>
+      <div class="muted">Struk Pembayaran Servis</div>
+      <div class="muted">No: ${escapeHtml(receipt.nota)}</div>
+      <div class="muted">${escapeHtml(receipt.tanggal || '')}</div>
+    </div>
+    <div class="hr"></div>
+    <div class="row"><span>Kasir</span><span>${escapeHtml(receipt.role)} (${escapeHtml(receipt.kasir)})</span></div>
+    <div class="row"><span>Pelanggan</span><span>${escapeHtml(receipt.pelanggan)}</span></div>
+    <div class="row"><span>No. HP</span><span>${escapeHtml(receipt.noHp)}</span></div>
+    <div class="row"><span>Kendaraan</span><span>${escapeHtml(receipt.kendaraan)}</span></div>
+    <div class="row"><span>Metode</span><span>${escapeHtml(receipt.metode)} · LUNAS</span></div>
+    <div class="hr"></div>
+    ${itemsHtml}
+    <div class="hr"></div>
+    <div class="row total"><span>TOTAL</span><span>${escapeHtml(formatRupiah(receipt.subtotal))}</span></div>
+    ${cashHtml}
+    <div class="hr"></div>
+    <div class="center muted">Terima kasih telah servis di Mandalika Motor.</div>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc || !iframe.contentWindow) {
+    document.body.removeChild(iframe);
+    return;
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const cleanup = () => {
+    setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 300);
+  };
+
+  iframe.contentWindow.onafterprint = cleanup;
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    cleanup();
+  }, 150);
+}
+
 function normalizePlate(plate) {
   return (plate || '').replace(/\s+/g, ' ').trim().toUpperCase();
 }
@@ -609,17 +727,11 @@ export default function TransaksiKasir() {
     }, 900);
 
     if (!getAuthToken() || !orderId) {
-      const offlineTimer = setTimeout(() => {
-        if (!active) return;
-        const trxToFinish = processingModalData;
-        setProcessingModalData(null);
-        finalizeRef.current(trxToFinish);
-      }, 2200);
+      setProcessingStep('verifying');
       return () => {
         active = false;
         clearTimeout(resetStepTimer);
         clearTimeout(verifyTimer);
-        clearTimeout(offlineTimer);
       };
     }
 
@@ -817,7 +929,7 @@ export default function TransaksiKasir() {
       noHp: noHp.trim() || '-',
       motor: motor.trim() || 'Motor',
       platNomor: normalizePlate(platNomor),
-      kendaraan: `${motor.trim() || 'Motor'} ${platNomor ? `· ${normalizePlate(platNomor)}` : ''}`,
+      kendaraan: `${motor.trim() || 'Motor'} ${platNomor ? `? ${normalizePlate(platNomor)}` : ''}`,
       items: [...cart],
       subtotal,
       metode: paymentMethod,
@@ -873,7 +985,10 @@ export default function TransaksiKasir() {
         };
         setPendingConfirmation(null);
         window.snap.pay(snapToken, {
-          onSuccess: () => finalizeTransaction(trx),
+          onSuccess: () => {
+            appendTransactionRecord(trx, 'Menunggu');
+            startPaymentProcessing(trx);
+          },
           onPending: () => {
             appendTransactionRecord(trx, 'Menunggu');
             startPaymentProcessing(trx);
@@ -988,7 +1103,7 @@ export default function TransaksiKasir() {
                 )}
               </div>
               <p className="text-[11px] text-[#260000]/70 truncate mt-0.5">
-                {rec.motor} · {rec.noHp}
+                {rec.motor} ? {rec.noHp}
               </p>
             </div>
             <div className="text-right shrink-0">
@@ -1325,7 +1440,7 @@ export default function TransaksiKasir() {
                                 </span>
                                 {inCartQty > 0 && (
                                   <span className="ml-1.5 text-[#8C0000] font-extrabold">
-                                    · Di nota: {inCartQty}
+                                    ? Di nota: {inCartQty}
                                   </span>
                                 )}
                               </p>
@@ -1472,7 +1587,7 @@ export default function TransaksiKasir() {
                         <p className="text-xs font-extrabold text-[#8C0000] tabular-nums mt-0.5">
                           {formatRupiah(rec.part.harga)}{' '}
                           <span className="text-[10px] font-medium text-[#260000]/55">
-                            · Stok {rec.part.stok}
+                            ? Stok {rec.part.stok}
                           </span>
                         </p>
                       </div>
@@ -1921,7 +2036,7 @@ export default function TransaksiKasir() {
                     Pembayaran Berhasil
                   </h3>
                   <p className="text-[11px] text-[#FFE100] font-semibold">
-                    No. Nota: {receiptNota.nota} · Diproses oleh {receiptNota.role} (
+                    No. Nota: {receiptNota.nota} ? Diproses oleh {receiptNota.role} (
                     {receiptNota.kasir})
                   </p>
                 </div>
@@ -1940,7 +2055,7 @@ export default function TransaksiKasir() {
               <div className="flex items-center justify-between px-3.5 py-2 rounded-lg bg-[#F4F5F7] border border-[#260000]/12 text-[#260000] font-bold">
                 <span>Status Pembayaran</span>
                 <span className="px-2.5 py-0.5 rounded bg-[#FFE100] text-[#260000] text-[11px] font-extrabold">
-                  LUNAS · {receiptNota.metode}
+                  LUNAS ? {receiptNota.metode}
                 </span>
               </div>
 
@@ -1949,10 +2064,7 @@ export default function TransaksiKasir() {
                   <span className="text-[#260000]/65">Pelanggan</span>
                   <span className="font-bold text-[#260000]">{receiptNota.pelanggan}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#260000]/65">No. WhatsApp</span>
-                  <span className="font-bold text-[#260000]">{receiptNota.noHp}</span>
-                </div>
+
                 <div className="flex justify-between">
                   <span className="text-[#260000]/65">Kendaraan</span>
                   <span className="font-bold text-[#260000]">{receiptNota.kendaraan}</span>
@@ -1988,7 +2100,7 @@ export default function TransaksiKasir() {
               <div className="pt-2 flex gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => printReceiptCopy(receiptNota)}
                   className="flex-1 h-9 rounded-lg bg-[#260000] hover:bg-[#4A0000] active:scale-[0.98] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-all duration-150 cursor-pointer outline-none"
                 >
                   <Printer size={14} />

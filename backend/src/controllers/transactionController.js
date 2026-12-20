@@ -322,7 +322,9 @@ const getTransactions = async (req, res) => {
             json_build_object(
               'deskripsi', ti.item_name,
               'qty', ti.quantity,
-              'harga', ti.unit_price
+              'harga', ti.unit_price,
+              'subtotal', ti.subtotal,
+              'item_type', ti.item_type
             ) ORDER BY ti.id
           ) FILTER (WHERE ti.id IS NOT NULL),
           '[]'::json

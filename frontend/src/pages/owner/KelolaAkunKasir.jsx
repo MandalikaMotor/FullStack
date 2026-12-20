@@ -16,129 +16,142 @@ import {
 } from 'lucide-react';
 import ConfirmModal from '../../components/ConfirmModal';
 import CustomSelect from '../../components/CustomSelect';
+import api from '../../services/api';
 
-const STORAGE_KEY = 'mandalika_kasir_accounts_v1';
 
 const STATUS_OPTIONS = ['Aktif', 'Nonaktif'];
-
-function generateTempPassword() {
-  const randomDigits = Math.floor(100000 + Math.random() * 900000);
-  return `MM-${randomDigits}`;
-}
 
 export default function KelolaAkunKasir() {
   const [accounts, setAccounts] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
-
-  // Form Tambah Akun Baru
   const [showAddForm, setShowAddForm] = useState(false);
   const [nama, setNama] = useState('');
   const [username, setUsername] = useState('');
-
-  // Modal Edit & Reset Langsung Password Kasir
   const [editingAccount, setEditingAccount] = useState(null);
   const [tempPassword, setTempPassword] = useState('');
   const [copied, setCopied] = useState(false);
-
-  // State Modal Konfirmasi Hapus
   const [deleteTarget, setDeleteTarget] = useState(null);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setAccounts(Array.isArray(parsed) ? parsed : []);
-      } else {
-        setAccounts([]);
-      }
-    } catch {
-      setAccounts([]);
-    }
-  }, []);
+  const loadAccounts = async () => {
+    const response = await api.get('/kasir');
+    const rows = response.data?.data || [];
 
-  const saveAccounts = (updated) => {
-    setAccounts(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    setAccounts(rows.map((user) => ({
+      ...user,
+      id: String(user.id),
+      status: user.status === 'Aktif' ? 'Aktif' : 'Nonaktif',
+      transaksiHariIni: Number(user.transaksiHariIni || 0),
+      terakhirLogin: user.terakhirLogin || 'Belum pernah login',
+    })));
   };
 
-  const handleAddKasir = (e) => {
+  useEffect(() => {
+    loadAccounts().catch((error) => {
+      alert(error.response?.data?.message || 'Gagal memuat akun kasir dari database.');
+    });
+  }, []);
+
+  const handleAddKasir = async (e) => {
     e.preventDefault();
     if (!nama.trim() || !username.trim()) return;
 
-    const newAccount = {
-      id: `KSR-${String(accounts.length + 1).padStart(3, '0')}`,
-      nama: nama.trim(),
-      username: username.trim().toLowerCase(),
-      status: 'Aktif',
-      transaksiHariIni: 0,
-      terakhirLogin: 'Menunggu aktivasi login pertama',
-    };
+    try {
+      const response = await api.post('/kasir', {
+        nama: nama.trim(),
+        username: username.trim().toLowerCase(),
+      });
 
-    saveAccounts([newAccount, ...accounts]);
-    setNama('');
-    setUsername('');
-    setShowAddForm(false);
+      setNama('');
+      setUsername('');
+      setShowAddForm(false);
+      await loadAccounts();
+
+      const password = response.data?.temporaryPassword;
+      if (password) {
+        alert('Akun kasir berhasil dibuat.\n\nUsername: ' +
+          username.trim().toLowerCase() +
+          '\nPassword sementara: ' + password +
+          '\n\nSimpan password ini dan berikan kepada kasir.');
+      }
+    } catch (error) {
+      alert(error.response?.data?.message || 'Gagal membuat akun kasir.');
+    }
   };
 
-  const handleToggleStatus = (id) => {
-    const updated = accounts.map((acc) =>
-      acc.id === id
-        ? { ...acc, status: acc.status === 'Aktif' ? 'Nonaktif' : 'Aktif' }
-        : acc
-    );
-    saveAccounts(updated);
+  const handleToggleStatus = async (account) => {
+    const nextStatus = account.status === 'Aktif' ? 'Nonaktif' : 'Aktif';
+
+    try {
+      await api.put('/kasir/' + account.id, {
+        nama: account.nama,
+        username: account.username,
+        status: nextStatus,
+      });
+      await loadAccounts();
+    } catch (error) {
+      alert(error.response?.data?.message || 'Gagal mengubah status akun.');
+    }
   };
 
-  // Reset Password Langsung oleh Owner
-  const handleDirectResetPassword = () => {
+  const handleDirectResetPassword = async () => {
     if (!editingAccount) return;
-    const generated = generateTempPassword();
-    setTempPassword(generated);
-    setCopied(false);
 
-    const updated = accounts.map((acc) =>
-      acc.id === editingAccount.id
-        ? { ...acc, terakhirLogin: 'Password baru saja direset Owner' }
-        : acc
-    );
-    saveAccounts(updated);
+    try {
+      const response = await api.patch(
+        '/kasir/' + editingAccount.id + '/reset-password'
+      );
+
+      setTempPassword(response.data?.temporaryPassword || '');
+      setCopied(false);
+    } catch (error) {
+      alert(error.response?.data?.message || 'Gagal mereset password kasir.');
+    }
   };
 
   const handleCopyTempPassword = () => {
     if (!tempPassword) return;
-    navigator.clipboard.writeText(tempPassword);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+
+    navigator.clipboard.writeText(tempPassword)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => alert('Gagal menyalin password. Silakan salin secara manual.'));
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingAccount || !editingAccount.nama.trim()) return;
 
-    const updated = accounts.map((acc) =>
-      acc.id === editingAccount.id
-        ? {
-            ...editingAccount,
-            terakhirLogin: tempPassword
-              ? 'Password baru saja direset Owner'
-              : editingAccount.terakhirLogin,
-          }
-        : acc
-    );
-    saveAccounts(updated);
-    setEditingAccount(null);
-    setTempPassword('');
-    setCopied(false);
+    try {
+      await api.put('/kasir/' + editingAccount.id, {
+        nama: editingAccount.nama.trim(),
+        username: editingAccount.username.trim().toLowerCase(),
+        status: editingAccount.status,
+      });
+
+      await loadAccounts();
+      setEditingAccount(null);
+      setTempPassword('');
+      setCopied(false);
+    } catch (error) {
+      alert(error.response?.data?.message || 'Gagal menyimpan perubahan akun.');
+    }
   };
 
-  const confirmDeleteKasir = () => {
+  const confirmDeleteKasir = async () => {
     if (!deleteTarget) return;
-    saveAccounts(accounts.filter((acc) => acc.id !== deleteTarget.id));
-    setDeleteTarget(null);
-    setEditingAccount(null);
-    setTempPassword('');
+
+    try {
+      await api.delete('/kasir/' + deleteTarget.id);
+      await loadAccounts();
+      setDeleteTarget(null);
+      setEditingAccount(null);
+      setTempPassword('');
+    } catch (error) {
+      alert(error.response?.data?.message || 'Gagal menghapus akun kasir.');
+    }
   };
 
   const filteredAccounts = accounts.filter((acc) => {
@@ -361,7 +374,7 @@ export default function KelolaAkunKasir() {
                       <td className="py-3.5 px-3 text-center">
                         <button
                           type="button"
-                          onClick={() => handleToggleStatus(acc.id)}
+                          onClick={() => handleToggleStatus(acc)}
                           title="Klik untuk mengubah status aktif/nonaktif"
                           className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer outline-none ${
                             isActive

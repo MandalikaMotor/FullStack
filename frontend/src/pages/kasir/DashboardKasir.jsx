@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+﻿import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BarChart,
@@ -13,6 +13,7 @@ import {
 import { ArrowRight, AlertTriangle } from 'lucide-react';
 import { getSpareparts } from '../../utils/sparepartStore';
 import { formatRupiah } from '../../utils/formatRupiah';
+import api from '../../services/api';
 
 const PAYMENT_META = [
   { key: 'QRIS', label: 'Pembayaran QRIS', metode: 'QRIS', color: 'bg-[#8C0000]' },
@@ -35,11 +36,11 @@ export default function DashboardKasir() {
   const [activeCard, setActiveCard] = useState('pendapatan');
   const [methodFilter, setMethodFilter] = useState('Semua');
   const [lowStockItems, setLowStockItems] = useState([]);
-  const [hourlyData] = useState([]);
-  const [paymentSummary] = useState([]);
-  const [recentTransactions] = useState([]);
-  const [todayRevenue] = useState(0);
-  const [todayTransactionCount] = useState(0);
+  const [hourlyData, setHourlyData] = useState([]);
+  const [paymentSummary, setPaymentSummary] = useState([]);
+  const [recentTransactions, setRecentTransactions] = useState([]);
+  const [todayRevenue, setTodayRevenue] = useState(0);
+  const [todayTransactionCount, setTodayTransactionCount] = useState(0);
 
   const loadLowStock = () => {
     const all = getSpareparts() || [];
@@ -56,6 +57,101 @@ export default function DashboardKasir() {
     return () => window.removeEventListener('spareparts-updated', loadLowStock);
   }, []);
 
+
+  useEffect(() => {
+    let active = true;
+
+    const loadTransactions = async () => {
+      try {
+        const response = await api.get('/transactions');
+        const rows = Array.isArray(response.data)
+          ? response.data
+          : response.data?.data;
+
+        if (!active || !Array.isArray(rows)) return;
+
+        const today = new Date();
+        const todayRows = rows.filter((trx) => {
+          const date = new Date(trx.isoDate || trx.tanggalIso);
+          return (
+            !Number.isNaN(date.getTime()) &&
+            date.getFullYear() === today.getFullYear() &&
+            date.getMonth() === today.getMonth() &&
+            date.getDate() === today.getDate()
+          );
+        });
+
+        const paidRows = todayRows.filter((trx) => trx.status === 'Lunas');
+
+        setTodayRevenue(
+          paidRows.reduce((sum, trx) => sum + (Number(trx.total) || 0), 0)
+        );
+        setTodayTransactionCount(todayRows.length);
+
+        setPaymentSummary(
+          PAYMENT_META.map((meta) => {
+            const matching = paidRows.filter((trx) => trx.metode === meta.metode);
+            return {
+              key: meta.key,
+              metode: meta.metode,
+              jumlahTrx: matching.length,
+              nominal: matching.reduce(
+                (sum, trx) => sum + (Number(trx.total) || 0),
+                0
+              ),
+            };
+          })
+        );
+
+        const hourlyTotals = {};
+        paidRows.forEach((trx) => {
+          const date = new Date(trx.isoDate || trx.tanggalIso);
+          const hour = date.getHours();
+          hourlyTotals[hour] =
+            (hourlyTotals[hour] || 0) + (Number(trx.total) || 0);
+        });
+
+        setHourlyData(
+          Object.keys(hourlyTotals)
+            .map(Number)
+            .sort((a, b) => a - b)
+            .map((hour) => ({
+              jam: `${String(hour).padStart(2, '0')}:00`,
+              omzet: hourlyTotals[hour],
+            }))
+        );
+
+        setRecentTransactions(
+          [...todayRows]
+            .sort(
+              (a, b) =>
+                new Date(b.isoDate || b.tanggalIso) -
+                new Date(a.isoDate || a.tanggalIso)
+            )
+            .slice(0, 10)
+            .map((trx) => ({
+              nota: trx.id || trx.fullId || '-',
+              status: trx.status || '-',
+              pelanggan: trx.pelanggan || 'Pelanggan Umum',
+              metode: trx.metode || '-',
+              total: Number(trx.total) || 0,
+            }))
+        );
+      } catch (error) {
+        console.error('Gagal memuat transaksi dashboard kasir:', error);
+      }
+    };
+
+    loadTransactions();
+    window.addEventListener('transactions-updated', loadTransactions);
+    const interval = window.setInterval(loadTransactions, 15000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('transactions-updated', loadTransactions);
+      window.clearInterval(interval);
+    };
+  }, []);
   const hasLowStock = lowStockItems.length > 0;
   const totalNominalMetode = paymentSummary.reduce((s, m) => s + (Number(m.nominal) || 0), 0);
 
@@ -98,7 +194,7 @@ export default function DashboardKasir() {
 
   const displayedTransactions = recentTransactions.filter((t) => {
     if (methodFilter === 'Semua') return true;
-    if (methodFilter === 'VA') return (t.metode || '').startsWith('VA');
+    if (methodFilter === 'VA') return t.metode === 'Virtual Account' || (t.metode || '').startsWith('VA');
     return t.metode === methodFilter;
   });
 
