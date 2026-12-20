@@ -1,4 +1,4 @@
-﻿const pool = require('../config/postgres');
+const pool = require('../config/postgres');
 
 const AI_URL = process.env.ANOMALY_SERVICE_URL;
 const AI_API_KEY = process.env.ANOMALY_API_KEY;
@@ -187,6 +187,11 @@ async function getAnomalies(req, res) {
         status: row.review_status === 'pending'
           ? 'Belum Ditinjau'
           : 'Selesai',
+        keputusanOwner: row.review_status === 'valid'
+          ? 'Bukan Anomali'
+          : row.review_status === 'confirmed'
+            ? 'Anomali Dikonfirmasi'
+            : null,
         deskripsiSingkat: factors.join(', ') || 'Transaksi terindikasi tidak biasa',
         analisisAI: row.explanation || '',
         faktorPemicu: factors,
@@ -208,7 +213,9 @@ async function getAnomalies(req, res) {
 async function getAnomalyDetail(req, res) {
   try {
     const transactionId = Number(
-      req.body.transactionId || req.body.anomaly?.transaction_id
+      req.body.transactionId ||
+        req.body.anomaly?.transactionId ||
+        req.body.anomaly?.transaction_id
     );
 
     if (!Number.isInteger(transactionId) || transactionId <= 0) {

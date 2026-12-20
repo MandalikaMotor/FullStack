@@ -16,6 +16,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatRupiah';
+import api, { getAuthToken } from '../../services/api';
 import CustomSelect from '../../components/CustomSelect';
 import CustomDatePicker from '../../components/CustomDatePicker';
 
@@ -120,25 +121,30 @@ export default function RiwayatTransaksi() {
   const [selectedNota, setSelectedNota] = useState(null);
 
   useEffect(() => {
-    const refresh = () => setTransactions(loadStoredTransactions());
-    refresh();
+    let active = true;
+    const refresh = () => {
+      if (active) setTransactions(loadStoredTransactions());
+    };
     window.addEventListener('storage', refresh);
     window.addEventListener('transactions-updated', refresh);
 
-    const apiBase = import.meta.env?.VITE_API_URL || '';
-    if (apiBase) {
-      fetch(`${apiBase.replace(/\/$/, '')}/api/transactions`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          const rows = Array.isArray(data) ? data : data?.data;
-          if (Array.isArray(rows) && rows.length > 0) {
-            setTransactions(rows.map(normalizeTransaction).filter(Boolean));
+    if (getAuthToken()) {
+      api
+        .get('/transactions')
+        .then((res) => {
+          if (!active) return;
+          const rows = Array.isArray(res.data) ? res.data : res.data?.data;
+          if (Array.isArray(rows)) {
+            const normalized = rows.map(normalizeTransaction).filter(Boolean);
+            localStorage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(normalized));
+            setTransactions(normalized);
           }
         })
         .catch(() => {});
     }
 
     return () => {
+      active = false;
       window.removeEventListener('storage', refresh);
       window.removeEventListener('transactions-updated', refresh);
     };

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Lock, Eye, EyeOff, Check } from 'lucide-react';
+import { User, Lock, Eye, EyeOff, Check, AlertCircle } from 'lucide-react';
 import AuthLayout from '../../layouts/AuthLayout';
+import api, { getApiErrorMessage } from '../../services/api';
 
 export default function Login() {
   const [role, setRole] = useState('kasir');
@@ -9,17 +10,52 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    const userData = { username: username || `${role}.mandalika`, role };
-    localStorage.setItem('user', JSON.stringify(userData));
+    setErrorMsg('');
+    setIsLoading(true);
 
-    if (role === 'owner') {
-      navigate('/owner/dashboard');
-    } else {
-      navigate('/kasir/transaksi');
+    try {
+      const { data } = await api.post('/auth/login', {
+        username: username.trim(),
+        password,
+      });
+
+      if (!data?.success || !data?.token || !data?.user) {
+        setErrorMsg(data?.message || 'Respons login dari server tidak valid.');
+        return;
+      }
+
+      const loggedInRole = data.user.role || role;
+      if (loggedInRole !== role) {
+        setErrorMsg(
+          `Akun "${data.user.username}" terdaftar sebagai ${loggedInRole.toUpperCase()}. Silakan pilih tab ${loggedInRole}.`
+        );
+        return;
+      }
+
+      const userData = {
+        ...data.user,
+        token: data.token,
+        rememberMe,
+      };
+
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('user', JSON.stringify(userData));
+
+      if (loggedInRole === 'owner') {
+        navigate('/owner/dashboard');
+      } else {
+        navigate('/kasir/transaksi');
+      }
+    } catch (error) {
+      setErrorMsg(getApiErrorMessage(error, 'Gagal terhubung ke server autentikasi.'));
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -51,6 +87,15 @@ export default function Login() {
       </div>
 
       <form onSubmit={handleLogin} className="mt-5 space-y-4">
+        {errorMsg && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700"
+          >
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
         {/* Input Username */}
         <div>
           <label className="block text-xs font-bold text-[#260000] mb-1.5">Username</label>
@@ -121,9 +166,10 @@ export default function Login() {
         {/* Tombol Masuk */}
         <button
           type="submit"
-          className="w-full py-3 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-sm shadow-sm transition cursor-pointer mt-2"
+          disabled={isLoading}
+          className="w-full py-3 rounded-full bg-[#FFE100] hover:bg-[#f5d800] disabled:opacity-60 text-[#260000] font-extrabold text-sm shadow-sm transition cursor-pointer mt-2"
         >
-          Masuk
+          {isLoading ? 'Memproses...' : 'Masuk'}
         </button>
       </form>
 

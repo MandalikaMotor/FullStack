@@ -28,13 +28,19 @@ import {
   Tooltip,
   LabelList,
 } from 'recharts';
-import { requestAIAnomalyDetailAnalysis } from '../../services/aiAnomalyService';
+import {
+  fetchAnomalies,
+  requestAIAnomalyDetailAnalysis,
+  updateAnomalyStatus,
+  syncAnomaliesCache,
+} from '../../services/aiAnomalyService';
+import { getApiErrorMessage } from '../../services/api';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
 import FailureBanner from '../../components/FailureBanner';
 
 const PERIOD_OPTIONS = ['7 hari terakhir', '14 hari terakhir', '30 hari terakhir'];
-const ANOMALY_STORAGE_KEY = 'mandalika_anomalies_v1';
+const ANOMALY_STORAGE_KEY = 'mandalika_owner_anomalies_v3';
 
 const ANOMALY_CATEGORIES = [
   'Ketidaksesuaian Nominal',
@@ -77,69 +83,17 @@ const GROUP_SECTIONS = [
   },
 ];
 
-const DEFAULT_SEED_ANOMALIES = [
-  {
-    id: 'ANM-101',
-    kategori: 'Ketidaksesuaian Nominal',
-    kategoriSingkat: 'Nominal',
-    nomorTransaksi: 'MM-1218-204',
-    tanggalWaktu: '18 Des 2026 · 14:20',
-    hari: 'Jum',
-    totalTagihan: 485000,
-    nominalDiterima: 420000,
-    selisih: 65000,
-    metodePembayaran: 'Tunai',
-    kasir: 'Rina',
-    statusPembayaran: 'Lunas',
-    status: 'Belum Ditinjau',
-    deskripsiSingkat: 'Uang diterima lebih rendah dari total tagihan nota',
-    analisisAI: '',
-  },
-  {
-    id: 'ANM-102',
-    kategori: 'Jumlah Barang Tidak Biasa',
-    kategoriSingkat: 'Qty',
-    nomorTransaksi: 'MM-1217-118',
-    tanggalWaktu: '17 Des 2026 · 16:05',
-    hari: 'Kam',
-    totalTagihan: 960000,
-    nominalDiterima: 960000,
-    selisih: 0,
-    metodePembayaran: 'QRIS',
-    kasir: 'Budi',
-    statusPembayaran: 'Lunas',
-    status: 'Belum Ditinjau',
-    deskripsiSingkat: 'Pembelian 12 botol oli dalam satu transaksi servis',
-    analisisAI: '',
-  },
-  {
-    id: 'ANM-103',
-    kategori: 'Penjualan di Bawah Modal',
-    kategoriSingkat: 'Margin',
-    nomorTransaksi: 'MM-1216-089',
-    tanggalWaktu: '16 Des 2026 · 11:40',
-    hari: 'Rab',
-    totalTagihan: 135000,
-    nominalDiterima: 135000,
-    selisih: 0,
-    metodePembayaran: 'VA BCA',
-    kasir: 'Rina',
-    statusPembayaran: 'Lunas',
-    status: 'Selesai',
-    deskripsiSingkat: 'Harga kampas rem tercatat di bawah harga beli gudang',
-    analisisAI: 'Terdeteksi diskon manual di bawah HPP. Disarankan cek otorisasi kasir.',
-  },
-];
-
 function loadInitialAnomalies() {
   try {
     const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
-  } catch {}
-  return DEFAULT_SEED_ANOMALIES;
+  } catch {
+    // Abaikan error parse
+  }
+  return [];
 }
 
 function CustomTrendTooltip({ active, payload }) {
@@ -166,44 +120,42 @@ export default function DeteksiAnomali() {
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
+  const [isUpdatingDecision, setIsUpdatingDecision] = useState(false);
   const [anomalyBannerFailed, setAnomalyBannerFailed] = useState(false);
+  const [anomalyErrorMsg, setAnomalyErrorMsg] = useState('');
   const [decisionPopup, setDecisionPopup] = useState(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(ANOMALY_STORAGE_KEY, JSON.stringify(anomalies));
-    } catch {}
-  }, [anomalies]);
-
-  useEffect(() => {
-    const apiBase = import.meta.env?.VITE_API_URL || '';
-    if (!apiBase) return;
-
-    fetch(`${apiBase.replace(/\/$/, '')}/api/anomalies`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const rows = Array.isArray(data) ? data : data?.data;
-        if (Array.isArray(rows) && rows.length > 0) {
+    let cancelled = false;
+    fetchAnomalies(period)
+      .then((rows) => {
+        if (!cancelled) {
           setAnomalies(rows);
         }
       })
       .catch(() => {});
-  }, []);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [period]);
 
   const selectedAnomaly = useMemo(
     () => anomalies.find((a) => a.id === selectedAnomalyId) || null,
     [anomalies, selectedAnomalyId]
   );
 
-  const triggerAnomalyFailure = (customCode = 'ERR_ANOMALY_AI') => {
+  const triggerAnomalyFailure = (customCode = 'ERR_ANOMALY_AI', message = '') => {
+    setAnomalyErrorMsg(message);
     setAnomalyBannerFailed(true);
-    console.warn('[ANOMALY FAILED]', customCode);
+    console.warn('[ANOMALY FAILED]', customCode, message);
   };
 
   const openDetail = (anomalyId) => {
     setSelectedAnomalyId(anomalyId);
     setDecisionPopup(null);
     setAnomalyBannerFailed(false);
+    setAnomalyErrorMsg('');
     setViewMode('detail');
   };
 
@@ -215,23 +167,25 @@ export default function DeteksiAnomali() {
     if (!selectedAnomaly) return;
     setIsAnalyzingAI(true);
     setAnomalyBannerFailed(false);
+    setAnomalyErrorMsg('');
     try {
-      let analysisText = '';
-      if (typeof requestAIAnomalyDetailAnalysis === 'function') {
-        analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly);
-      }
+      const analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly);
       if (!analysisText) {
-        analysisText = `Transaksi ${selectedAnomaly.nomorTransaksi} pada kategori "${selectedAnomaly.kategori}" memiliki selisih ${formatRupiah(
-          selectedAnomaly.selisih || 0
-        )}. Verifikasi bukti pembayaran dan otorisasi kasir (${selectedAnomaly.kasir}).`;
+        triggerAnomalyFailure('ERR_ANOMALY_EMPTY', 'Layanan AI belum mengembalikan penjelasan.');
+        return;
       }
-      setAnomalies((prev) =>
-        prev.map((item) =>
+      setAnomalies((prev) => {
+        const next = prev.map((item) =>
           item.id === selectedAnomaly.id ? { ...item, analisisAI: analysisText } : item
-        )
+        );
+        syncAnomaliesCache(next);
+        return next;
+      });
+    } catch (error) {
+      triggerAnomalyFailure(
+        'ERR_ANOMALY_AI',
+        getApiErrorMessage(error, 'Layanan analisis AI tidak tersedia.')
       );
-    } catch {
-      triggerAnomalyFailure('ERR_ANOMALY_AI');
     } finally {
       setIsAnalyzingAI(false);
     }
@@ -242,24 +196,37 @@ export default function DeteksiAnomali() {
     setDecisionPopup({ type: decisionType });
   };
 
-  const handleConfirmDecision = () => {
+  const handleConfirmDecision = async () => {
     if (!selectedAnomaly || !decisionPopup) return;
     const { type } = decisionPopup;
     const keputusanOwner = type === 'valid' ? 'Bukan Anomali' : 'Anomali Dikonfirmasi';
 
-    setAnomalies((prev) =>
-      prev.map((item) =>
-        item.id === selectedAnomaly.id
-          ? {
-              ...item,
-              status: 'Selesai',
-              keputusanOwner,
-            }
-          : item
-      )
-    );
-
-    setDecisionPopup(null);
+    setIsUpdatingDecision(true);
+    try {
+      await updateAnomalyStatus(selectedAnomaly.id, type);
+      setAnomalies((prev) => {
+        const next = prev.map((item) =>
+          item.id === selectedAnomaly.id
+            ? {
+                ...item,
+                status: 'Selesai',
+                keputusanOwner,
+              }
+            : item
+        );
+        syncAnomaliesCache(next);
+        return next;
+      });
+      setDecisionPopup(null);
+    } catch (error) {
+      setDecisionPopup(null);
+      triggerAnomalyFailure(
+        'ERR_ANOMALY_STATUS',
+        getApiErrorMessage(error, 'Gagal memperbarui status anomali ke server.')
+      );
+    } finally {
+      setIsUpdatingDecision(false);
+    }
   };
 
   const summaryCounts = useMemo(() => {
@@ -337,7 +304,10 @@ export default function DeteksiAnomali() {
           badge="ANALISIS GAGAL"
           code="ERR_ANOMALY_AI"
           title="Gagal Memuat Analisis Detail Anomali"
-          message="Proses analisis AI tidak berhasil dijalankan. Silakan coba analisis ulang atau tinjau data transaksi secara manual."
+          message={
+            anomalyErrorMsg ||
+            'Proses analisis AI tidak berhasil dijalankan. Silakan coba analisis ulang atau tinjau data transaksi secara manual.'
+          }
           retryLabel="Analisis Ulang"
           onRetry={() => {
             setAnomalyBannerFailed(false);
@@ -540,16 +510,19 @@ export default function DeteksiAnomali() {
                 </button>
                 <button
                   type="button"
+                  disabled={isUpdatingDecision}
                   onClick={handleConfirmDecision}
-                  className={`px-4 py-2 rounded-xl text-white font-extrabold text-xs sm:text-sm transition cursor-pointer outline-none ${
+                  className={`px-4 py-2 rounded-xl text-white font-extrabold text-xs sm:text-sm disabled:opacity-60 transition cursor-pointer outline-none ${
                     decisionPopup.type === 'valid'
                       ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
                       : 'bg-[#16A34A] hover:bg-[#15803D]'
                   }`}
                 >
-                  {decisionPopup.type === 'valid'
-                    ? 'Ya, Tandai Bukan Anomali'
-                    : 'Ya, Konfirmasi Anomali'}
+                  {isUpdatingDecision
+                    ? 'Menyimpan...'
+                    : decisionPopup.type === 'valid'
+                      ? 'Ya, Tandai Bukan Anomali'
+                      : 'Ya, Konfirmasi Anomali'}
                 </button>
               </div>
             </div>
@@ -882,44 +855,52 @@ export default function DeteksiAnomali() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {latestAnomalies.map((row) => (
-                <tr
-                  key={row.id}
-                  onClick={() => openDetail(row.id)}
-                  className="hover:bg-[#FBF8F8] transition cursor-pointer"
-                >
-                  <td className="py-3.5 pr-3">
-                    <span
-                      className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${getCategoryPill(
-                        row.kategori
-                      )}`}
-                    >
-                      {row.kategoriSingkat || row.kategori}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-3 font-extrabold text-[#260000]">
-                    {row.nomorTransaksi}
-                  </td>
-                  <td className="py-3.5 px-3 text-xs text-gray-500 whitespace-nowrap">
-                    {row.tanggalWaktu}
-                  </td>
-                  <td className="py-3.5 px-3 font-extrabold text-[#260000] whitespace-nowrap">
-                    {formatRupiah(row.totalTagihan)}
-                  </td>
-                  <td className="py-3.5 px-3 whitespace-nowrap">
-                    <span
-                      className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${getStatusBadge(
-                        row.status
-                      )}`}
-                    >
-                      {row.status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 pl-2 text-right text-gray-400">
-                    <ChevronRight size={16} className="inline" />
+              {latestAnomalies.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-gray-400 font-semibold">
+                    Belum ada transaksi anomali yang terdeteksi.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                latestAnomalies.map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => openDetail(row.id)}
+                    className="hover:bg-[#FBF8F8] transition cursor-pointer"
+                  >
+                    <td className="py-3.5 pr-3">
+                      <span
+                        className={`inline-block px-3 py-1 rounded-full text-[11px] font-extrabold ${getCategoryPill(
+                          row.kategori
+                        )}`}
+                      >
+                        {row.kategoriSingkat || row.kategori}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-3 font-extrabold text-[#260000]">
+                      {row.nomorTransaksi}
+                    </td>
+                    <td className="py-3.5 px-3 text-xs text-gray-500 whitespace-nowrap">
+                      {row.tanggalWaktu}
+                    </td>
+                    <td className="py-3.5 px-3 font-extrabold text-[#260000] whitespace-nowrap">
+                      {formatRupiah(row.totalTagihan)}
+                    </td>
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      <span
+                        className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${getStatusBadge(
+                          row.status
+                        )}`}
+                      >
+                        {row.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 pl-2 text-right text-gray-400">
+                      <ChevronRight size={16} className="inline" />
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

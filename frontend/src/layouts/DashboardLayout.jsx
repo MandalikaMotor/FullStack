@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, LogOut, ChevronLeft, ChevronRight, CheckCircle2, Clock } from 'lucide-react';
-import { getSpareparts } from '../utils/sparepartStore';
+import { getSpareparts, fetchSparepartsFromApi } from '../utils/sparepartStore';
+import { getAuthToken } from '../services/api';
+import { fetchAnomalies } from '../services/aiAnomalyService';
 import logoMandalika from '/public/logo-mandalika.png';
 
 const ANOMALY_STORAGE_KEY = 'mandalika_owner_anomalies_v3';
@@ -28,44 +30,72 @@ export default function DashboardLayout({ roleLabel, menus }) {
   const isOwner = user.role === 'owner';
 
   useEffect(() => {
+    let active = true;
     const syncLowStock = () => {
       const items = getSpareparts();
-      setLowStockCount(items.filter((i) => i.stok < i.minStok).length);
+      if (active) {
+        setLowStockCount(items.filter((i) => i.stok < i.minStok).length);
+      }
     };
     syncLowStock();
+
+    if (getAuthToken()) {
+      fetchSparepartsFromApi().catch(() => {});
+    }
+
     window.addEventListener('spareparts-updated', syncLowStock);
-    return () => window.removeEventListener('spareparts-updated', syncLowStock);
+    return () => {
+      active = false;
+      window.removeEventListener('spareparts-updated', syncLowStock);
+    };
   }, []);
 
   useEffect(() => {
+    let active = true;
     const syncAnomalies = () => {
       try {
         const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
         if (!raw) {
-          setUnreviewedAnomalyCount(0);
+          if (active) setUnreviewedAnomalyCount(0);
           return;
         }
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) {
-          setUnreviewedAnomalyCount(0);
+          if (active) setUnreviewedAnomalyCount(0);
           return;
         }
-        setUnreviewedAnomalyCount(
-          parsed.filter((item) => item.status === 'Belum Ditinjau').length
-        );
+        if (active) {
+          setUnreviewedAnomalyCount(
+            parsed.filter((item) => item.status === 'Belum Ditinjau').length
+          );
+        }
       } catch {
-        setUnreviewedAnomalyCount(0);
+        if (active) setUnreviewedAnomalyCount(0);
       }
     };
 
     syncAnomalies();
+
+    if (isOwner && getAuthToken()) {
+      fetchAnomalies(30)
+        .then((list) => {
+          if (!active || !Array.isArray(list)) return;
+          localStorage.setItem(ANOMALY_STORAGE_KEY, JSON.stringify(list));
+          setUnreviewedAnomalyCount(
+            list.filter((item) => item.status === 'Belum Ditinjau').length
+          );
+        })
+        .catch(() => {});
+    }
+
     window.addEventListener('storage', syncAnomalies);
     window.addEventListener('anomalies-updated', syncAnomalies);
     return () => {
+      active = false;
       window.removeEventListener('storage', syncAnomalies);
       window.removeEventListener('anomalies-updated', syncAnomalies);
     };
-  }, [location.pathname]);
+  }, [location.pathname, isOwner]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -92,6 +122,8 @@ export default function DashboardLayout({ roleLabel, menus }) {
 
   const handleLogout = () => {
     localStorage.removeItem('user');
+    localStorage.removeItem('token');
+    localStorage.removeItem('accessToken');
     navigate('/login');
   };
 

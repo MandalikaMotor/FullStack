@@ -13,12 +13,21 @@ import {
   Eye,
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatRupiah';
+import api, { getApiErrorMessage, getAuthToken } from '../../services/api';
 import CustomSelect from '../../components/CustomSelect';
 import FailureBanner from '../../components/FailureBanner';
 
 const OCR_HISTORY_STORAGE_KEY = 'mandalika_ocr_transactions_v1';
 const TRANSACTIONS_STORAGE_KEY = 'mandalika_transactions_v1';
 const PAYMENT_OPTIONS = ['Tunai', 'QRIS', 'VA BCA', 'VA Mandiri'];
+
+function generateFallbackOcrNotaCode() {
+  return `MM-OCR-${Math.floor(100 + Math.random() * 900)}`;
+}
+
+function generateOcrRecordId() {
+  return `TRX-OCR-${Date.now()}`;
+}
 
 function parsePriceValue(raw) {
   const str = String(raw || '').trim();
@@ -37,6 +46,24 @@ function parsePriceValue(raw) {
   }
 
   return 0;
+}
+
+function normalizeOcrDateInput(rawDate) {
+  const str = String(rawDate || '').trim();
+  if (!str) return new Date().toISOString().split('T')[0];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const dmy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (dmy) {
+    const day = dmy[1].padStart(2, '0');
+    const month = dmy[2].padStart(2, '0');
+    const year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    return `${year}-${month}-${day}`;
+  }
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().split('T')[0];
+  }
+  return new Date().toISOString().split('T')[0];
 }
 
 function isMetaOrHeaderLine(line) {
@@ -187,7 +214,9 @@ function normalizeBackendOcrPayload(payload, fallbackRawText = '') {
 
   return {
     notaAsli: data.notaAsli || data.nota || data.invoice || parsedFromText.notaAsli || '',
-    tanggalNota: data.tanggalNota || data.tanggal || parsedFromText.tanggalNota,
+    tanggalNota: normalizeOcrDateInput(
+      data.tanggalNota || data.tanggal || parsedFromText.tanggalNota
+    ),
     pelanggan: data.pelanggan || data.customer || parsedFromText.pelanggan || '',
     motor: data.motor || data.kendaraan || parsedFromText.motor || '',
     platNomor: data.platNomor || data.plat || parsedFromText.platNomor || '',
@@ -261,6 +290,7 @@ export default function OcrNotaKasir() {
     }
   });
   const [saveBanner, setSaveBanner] = useState(null);
+  const [saveWarning, setSaveWarning] = useState('');
 
   const triggerOcrFailure = (customMessage, customCode = 'ERR_OCR_UNREADABLE') => {
     setScanProgress(0);
@@ -308,16 +338,14 @@ export default function OcrNotaKasir() {
     }, 220);
 
     try {
-      const apiBase = import.meta.env?.VITE_API_URL || '';
-      if (apiBase && selectedFile) {
+      if (selectedFile && getAuthToken()) {
         const formData = new FormData();
         formData.append('file', selectedFile);
-        const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/ocr/nota`, {
-          method: 'POST',
-          body: formData,
+        const res = await api.post('/ocr/nota', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
         });
-        if (res.ok) {
-          const payload = await res.json();
+        const payload = res.data;
+        if (payload && payload.success !== false) {
           clearInterval(progressTimer);
           setScanProgress(100);
           const parsed = normalizeBackendOcrPayload(payload);
@@ -392,11 +420,12 @@ export default function OcrNotaKasir() {
 
   const totalNominal = items.reduce((sum, item) => sum + item.harga * item.qty, 0);
 
-  const handleSaveToTransactions = (e) => {
+  const handleSaveToTransactions = async (e) => {
     e.preventDefault();
     if (items.length === 0) return;
 
-    const notaCode = notaAsli.trim() || `MM-OCR-${Math.floor(100 + Math.random() * 900)}`;
+    setSaveWarning('');
+    const notaCode = notaAsli.trim() || generateFallbackOcrNotaCode();
     const kendaraanLabel = `${motor.trim() || 'Motor'}${
       platNomor.trim() ? ` · ${platNomor.trim().toUpperCase()}` : ''
     }`;
@@ -405,8 +434,42 @@ export default function OcrNotaKasir() {
       minute: '2-digit',
     });
 
+    if (getAuthToken() && metode === 'Tunai') {
+      try {
+        const normalizedApiItems = items.map((it) => {
+          const numericId = Number(it.id);
+          const isValidPartId =
+            it.type === 'part' && Number.isInteger(numericId) && numericId > 0;
+          return {
+            id: isValidPartId ? numericId : it.id,
+            type: isValidPartId ? 'part' : 'servis',
+            nama: it.nama,
+            qty: Number(it.qty) || 1,
+            harga: Number(it.harga) || 0,
+          };
+        });
+        await api.post('/transactions', {
+          nota: notaCode,
+          pelanggan: pelanggan.trim() || 'Pelanggan Umum',
+          noHp: '-',
+          motor: motor.trim() || 'Motor',
+          platNomor: platNomor.trim().toUpperCase(),
+          items: normalizedApiItems,
+          metode: 'Tunai',
+          tunai: totalNominal,
+        });
+      } catch (err) {
+        setSaveWarning(
+          getApiErrorMessage(
+            err,
+            'Data disimpan di arsip lokal OCR, namun gagal disinkronkan ke server.'
+          )
+        );
+      }
+    }
+
     const newRecord = {
-      id: `TRX-OCR-${Date.now()}`,
+      id: generateOcrRecordId(),
       nota: notaCode,
       tanggal: tanggalNota,
       pelanggan: pelanggan.trim() || 'Pelanggan Umum',
@@ -445,7 +508,9 @@ export default function OcrNotaKasir() {
         status: 'Lunas',
       };
       localStorage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([trxEntry, ...list]));
-    } catch {}
+    } catch (storageErr) {
+      console.error('Gagal menyimpan cache transaksi OCR:', storageErr);
+    }
 
     window.dispatchEvent(new Event('transactions-updated'));
     setSaveBanner(newRecord);
@@ -456,6 +521,7 @@ export default function OcrNotaKasir() {
     setPreviewUrl('');
     setScanDone(false);
     setOcrFailed(false);
+    setSaveWarning('');
     setScanProgress(0);
     setRawOcrText('');
     setItems([]);
@@ -512,6 +578,19 @@ export default function OcrNotaKasir() {
         }}
         onDismiss={() => setOcrFailed(false)}
       />
+
+      {saveWarning && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl px-4 py-3 text-xs font-bold flex items-center justify-between gap-2">
+          <span>{saveWarning}</span>
+          <button
+            type="button"
+            onClick={() => setSaveWarning('')}
+            className="underline cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {saveBanner && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

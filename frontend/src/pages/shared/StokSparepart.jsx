@@ -21,7 +21,14 @@ import {
   restockSparepart,
   updateSparepart,
   deleteSparepart,
+  fetchSparepartsFromApi,
+  createSparepartApi,
+  updateSparepartApi,
+  restockSparepartApi,
+  deleteSparepartApi,
+  renameSparepartCategoryApi,
 } from '../../utils/sparepartStore';
+import { getApiErrorMessage, getAuthToken } from '../../services/api';
 import { formatRupiah } from '../../utils/formatRupiah';
 import ConfirmModal from '../../components/ConfirmModal';
 import CustomSelect from '../../components/CustomSelect';
@@ -609,9 +616,12 @@ export default function StokSparepart() {
 
   const [nama, setNama] = useState('');
   const [kategori, setKategori] = useState('Mesin');
+  const [hargaBeli, setHargaBeli] = useState('');
   const [harga, setHarga] = useState('');
   const [stok, setStok] = useState('');
   const [minStok, setMinStok] = useState('15');
+  const [apiError, setApiError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [editingItem, setEditingItem] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -644,10 +654,54 @@ export default function StokSparepart() {
   };
 
   useEffect(() => {
-    loadLogoImage('/logo-mandalika.png').then(setLogoImg);
-    loadData();
-    window.addEventListener('spareparts-updated', loadData);
-    return () => window.removeEventListener('spareparts-updated', loadData);
+    let active = true;
+    loadLogoImage('/logo-mandalika.png').then((img) => {
+      if (active) setLogoImg(img);
+    });
+
+    const syncFromCache = () => {
+      const data = getSpareparts();
+      if (!active) return;
+      setItems(data);
+      const savedCats = (() => {
+        try {
+          const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
+          return raw ? JSON.parse(raw) : DEFAULT_CATEGORIES;
+        } catch {
+          return DEFAULT_CATEGORIES;
+        }
+      })();
+      const merged = Array.from(
+        new Set([...savedCats, ...data.map((d) => d.kategori).filter(Boolean)])
+      );
+      localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(merged));
+      setCategories(merged);
+    };
+
+    syncFromCache();
+
+    if (getAuthToken()) {
+      fetchSparepartsFromApi()
+        .then(() => {
+          if (active) {
+            setApiError('');
+            syncFromCache();
+          }
+        })
+        .catch((err) => {
+          if (active) {
+            setApiError(
+              getApiErrorMessage(err, 'Gagal memuat data suku cadang dari server.')
+            );
+          }
+        });
+    }
+
+    window.addEventListener('spareparts-updated', syncFromCache);
+    return () => {
+      active = false;
+      window.removeEventListener('spareparts-updated', syncFromCache);
+    };
   }, []);
 
   const handleAddCategory = (newCatName) => {
@@ -667,7 +721,7 @@ export default function StokSparepart() {
     localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(updated));
   };
 
-  const handleRenameCategory = (oldCatName, newCatName) => {
+  const handleRenameCategory = async (oldCatName, newCatName) => {
     const trimmedOld = (oldCatName || '').trim();
     const formattedNew = (newCatName || '').trim();
     if (!trimmedOld || !formattedNew) return;
@@ -683,14 +737,23 @@ export default function StokSparepart() {
 
     setCategories(nextCategories);
     localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(nextCategories));
+    setApiError('');
 
-    const latestParts = getSpareparts();
-    latestParts.forEach((part) => {
-      if (part.kategori === trimmedOld) {
-        updateSparepart(part.id, { ...part, kategori: targetName });
+    if (getAuthToken()) {
+      try {
+        await renameSparepartCategoryApi(trimmedOld, targetName);
+      } catch (err) {
+        setApiError(getApiErrorMessage(err, 'Gagal mengubah nama kategori di server.'));
       }
-    });
-    window.dispatchEvent(new Event('spareparts-updated'));
+    } else {
+      const latestParts = getSpareparts();
+      latestParts.forEach((part) => {
+        if (part.kategori === trimmedOld) {
+          updateSparepart(part.id, { ...part, kategori: targetName });
+        }
+      });
+      window.dispatchEvent(new Event('spareparts-updated'));
+    }
 
     if (kategori === trimmedOld) {
       setKategori(targetName);
@@ -705,7 +768,7 @@ export default function StokSparepart() {
     loadData();
   };
 
-  const handleDeleteCategory = (catToDelete) => {
+  const handleDeleteCategory = async (catToDelete) => {
     const trimmedTarget = (catToDelete || '').trim();
     if (!trimmedTarget) return;
 
@@ -714,16 +777,23 @@ export default function StokSparepart() {
 
     setCategories(nextCategories);
     localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(nextCategories));
+    setApiError('');
 
     const latestParts = getSpareparts();
-    let hasPartChanges = false;
-    latestParts.forEach((part) => {
-      if (part.kategori === trimmedTarget) {
-        updateSparepart(part.id, { ...part, kategori: fallbackCategory });
-        hasPartChanges = true;
+    const hasPartsInCategory = latestParts.some((part) => part.kategori === trimmedTarget);
+
+    if (getAuthToken() && hasPartsInCategory && fallbackCategory) {
+      try {
+        await renameSparepartCategoryApi(trimmedTarget, fallbackCategory);
+      } catch (err) {
+        setApiError(getApiErrorMessage(err, 'Gagal memindahkan kategori suku cadang di server.'));
       }
-    });
-    if (hasPartChanges) {
+    } else if (hasPartsInCategory) {
+      latestParts.forEach((part) => {
+        if (part.kategori === trimmedTarget) {
+          updateSparepart(part.id, { ...part, kategori: fallbackCategory });
+        }
+      });
       window.dispatchEvent(new Event('spareparts-updated'));
     }
 
@@ -740,36 +810,89 @@ export default function StokSparepart() {
     loadData();
   };
 
-  const handleCreate = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
     if (!nama || !harga || !stok) return;
-    addNewSparepart({ nama, kategori, harga, stok, minStok });
-    setNama('');
-    setHarga('');
-    setStok('');
-    setShowAddForm(false);
-    loadData();
+    setApiError('');
+    setIsSubmitting(true);
+    try {
+      if (getAuthToken()) {
+        await createSparepartApi({
+          nama,
+          kategori,
+          hargaBeli: hargaBeli || 0,
+          harga,
+          stok,
+          minStok,
+        });
+      } else {
+        addNewSparepart({ nama, kategori, hargaBeli: hargaBeli || 0, harga, stok, minStok });
+      }
+      setNama('');
+      setHargaBeli('');
+      setHarga('');
+      setStok('');
+      setShowAddForm(false);
+      loadData();
+    } catch (err) {
+      setApiError(getApiErrorMessage(err, 'Gagal menambahkan suku cadang ke server.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingItem || !editingItem.nama) return;
-    updateSparepart(editingItem.id, editingItem);
-    setEditingItem(null);
-    loadData();
+    setApiError('');
+    setIsSubmitting(true);
+    try {
+      if (getAuthToken()) {
+        await updateSparepartApi(editingItem.id, editingItem);
+      } else {
+        updateSparepart(editingItem.id, editingItem);
+      }
+      setEditingItem(null);
+      loadData();
+    } catch (err) {
+      setApiError(getApiErrorMessage(err, 'Gagal menyimpan perubahan suku cadang.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const confirmDeleteSparepart = () => {
+  const confirmDeleteSparepart = async () => {
     if (!deleteTarget) return;
-    deleteSparepart(deleteTarget.id);
-    setDeleteTarget(null);
-    setEditingItem(null);
-    loadData();
+    setApiError('');
+    setIsSubmitting(true);
+    try {
+      if (getAuthToken()) {
+        await deleteSparepartApi(deleteTarget.id);
+      } else {
+        deleteSparepart(deleteTarget.id);
+      }
+      setDeleteTarget(null);
+      setEditingItem(null);
+      loadData();
+    } catch (err) {
+      setApiError(getApiErrorMessage(err, 'Gagal menghapus suku cadang dari server.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleQuickRestock = (id, qty) => {
-    restockSparepart(id, qty);
-    loadData();
+  const handleQuickRestock = async (id, qty) => {
+    setApiError('');
+    try {
+      if (getAuthToken()) {
+        await restockSparepartApi(id, qty);
+      } else {
+        restockSparepart(id, qty);
+      }
+      loadData();
+    } catch (err) {
+      setApiError(getApiErrorMessage(err, 'Gagal melakukan restok suku cadang.'));
+    }
   };
 
   const getStockStatus = (item) => {
@@ -897,6 +1020,19 @@ export default function StokSparepart() {
         </p>
       </div>
 
+      {apiError && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-[#8C0000]">
+          <span>{apiError}</span>
+          <button
+            type="button"
+            onClick={() => setApiError('')}
+            className="p-1 rounded-full hover:bg-red-100 cursor-pointer outline-none"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-64">
@@ -956,7 +1092,7 @@ export default function StokSparepart() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <div className="lg:col-span-2">
               <label className="block text-xs font-bold text-gray-700 mb-1">
                 Nama Suku Cadang *
@@ -982,6 +1118,20 @@ export default function StokSparepart() {
                 onDeleteOption={handleDeleteCategory}
                 addNewLabel="Tambah Kategori Baru"
                 addNewPlaceholder="Contoh: Aksesoris"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">
+                Harga Beli (Rp)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={hargaBeli}
+                onChange={(e) => setHargaBeli(e.target.value)}
+                placeholder="20000"
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-[#FBF8F8] rounded-xl font-semibold text-[#260000] outline-none focus:ring-2 focus:ring-[#8C0000]/25"
               />
             </div>
 
@@ -1035,9 +1185,10 @@ export default function StokSparepart() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-full bg-[#8C0000] text-white text-xs font-extrabold hover:bg-[#260000] transition cursor-pointer outline-none"
+                disabled={isSubmitting}
+                className="px-5 py-2 rounded-full bg-[#8C0000] text-white text-xs font-extrabold hover:bg-[#260000] transition cursor-pointer outline-none disabled:opacity-60"
               >
-                Simpan Barang
+                {isSubmitting ? 'Menyimpan...' : 'Simpan Barang'}
               </button>
             </div>
           </div>
@@ -1841,17 +1992,30 @@ export default function StokSparepart() {
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
-                    Harga Jual (Rp)
+                    Harga Beli (Rp)
                   </label>
                   <input
                     type="number"
-                    required
                     min={0}
-                    value={editingItem.harga}
-                    onChange={(e) => setEditingItem({ ...editingItem, harga: e.target.value })}
+                    value={editingItem.hargaBeli ?? 0}
+                    onChange={(e) => setEditingItem({ ...editingItem, hargaBeli: e.target.value })}
                     className="w-full px-3.5 py-2.5 bg-[#FBF8F8] rounded-xl font-bold text-[#260000] outline-none focus:ring-2 focus:ring-[#8C0000]/25"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Harga Jual (Rp)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  value={editingItem.harga}
+                  onChange={(e) => setEditingItem({ ...editingItem, harga: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-[#FBF8F8] rounded-xl font-bold text-[#260000] outline-none focus:ring-2 focus:ring-[#8C0000]/25"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1904,9 +2068,10 @@ export default function StokSparepart() {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs shadow-xs transition cursor-pointer outline-none"
+                    disabled={isSubmitting}
+                    className="px-5 py-2.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs shadow-xs transition cursor-pointer outline-none disabled:opacity-60"
                   >
-                    Simpan Perubahan
+                    {isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
                   </button>
                 </div>
               </div>

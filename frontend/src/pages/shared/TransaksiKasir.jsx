@@ -21,9 +21,14 @@ import {
   UserCheck,
   Loader2,
 } from 'lucide-react';
-import { getSpareparts, deductSparepartsStock } from '../../utils/sparepartStore';
+import {
+  getSpareparts,
+  deductSparepartsStock,
+  fetchSparepartsFromApi,
+} from '../../utils/sparepartStore';
 import { formatRupiah } from '../../utils/formatRupiah';
 import { getMarketBasketRecommendations } from '../../utils/marketBasketRules';
+import api, { getApiErrorMessage, getAuthToken } from '../../services/api';
 import FailureBanner from '../../components/FailureBanner';
 
 const CATEGORY_STORAGE_KEY = 'mandalika_sparepart_categories_v1';
@@ -48,6 +53,106 @@ function toInputDateString(dateObj = new Date()) {
   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
   const d = String(dateObj.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function loadMidtransSnapScript() {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.snap?.pay) return Promise.resolve(true);
+
+  const clientKey = import.meta.env?.VITE_MIDTRANS_CLIENT_KEY || '';
+  if (!clientKey) return Promise.resolve(false);
+
+  const isProd = import.meta.env?.VITE_MIDTRANS_IS_PRODUCTION === 'true';
+  const scriptSrc = isProd
+    ? 'https://app.midtrans.com/snap/snap.js'
+    : 'https://app.sandbox.midtrans.com/snap/snap.js';
+
+  const existingScript = document.querySelector(`script[src="${scriptSrc}"]`);
+  if (existingScript) {
+    return new Promise((resolve) => {
+      if (window.snap?.pay) {
+        resolve(true);
+        return;
+      }
+      existingScript.addEventListener('load', () => resolve(Boolean(window.snap?.pay)), {
+        once: true,
+      });
+      existingScript.addEventListener('error', () => resolve(false), { once: true });
+    });
+  }
+
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = scriptSrc;
+    script.setAttribute('data-client-key', clientKey);
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.snap?.pay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
+function mapApiMarketBasketRecommendations(payload, cartItems = [], availableSpareparts = [], limit = 3) {
+  const rawList = Array.isArray(payload?.recommendations)
+    ? payload.recommendations
+    : Array.isArray(payload?.items)
+    ? payload.items
+    : Array.isArray(payload?.data)
+    ? payload.data
+    : [];
+
+  if (rawList.length === 0 || !Array.isArray(availableSpareparts) || availableSpareparts.length === 0) {
+    return [];
+  }
+
+  const cartPartIds = new Set(
+    cartItems.filter((item) => item.type === 'part').map((item) => String(item.id))
+  );
+  const seenPartIds = new Set();
+  const mapped = [];
+
+  for (const entry of rawList) {
+    const rawName =
+      typeof entry === 'string'
+        ? entry
+        : entry?.item || entry?.nama || entry?.name || entry?.recommended_item || entry?.spare_part_name || '';
+    const needle = String(rawName).trim().toLowerCase();
+    if (!needle) continue;
+
+    const part = availableSpareparts.find((sp) => {
+      if ((sp.stok ?? 0) <= 0 || cartPartIds.has(String(sp.id)) || seenPartIds.has(String(sp.id))) {
+        return false;
+      }
+      const spName = String(sp.nama || '').toLowerCase();
+      const spCode = String(sp.kode || '').toLowerCase();
+      return spName === needle || spCode === needle || spName.includes(needle) || needle.includes(spName);
+    });
+
+    if (!part) continue;
+    seenPartIds.add(String(part.id));
+
+    const confRaw = typeof entry === 'object' ? entry?.confidence ?? entry?.score : null;
+    const confNum = Number(confRaw);
+    const confidenceLabel = Number.isFinite(confNum)
+      ? `${confNum <= 1 ? Math.round(confNum * 100) : Math.round(confNum)}%`
+      : 'Tinggi';
+
+    mapped.push({
+      part,
+      basedOn:
+        (typeof entry === 'object' && (entry?.basedOn || entry?.based_on || entry?.trigger)) ||
+        cartItems[0]?.nama ||
+        'Keranjang',
+      reason:
+        (typeof entry === 'object' && entry?.reason) ||
+        'Rekomendasi AI berdasarkan pola servis serupa',
+      confidence: confidenceLabel,
+    });
+
+    if (mapped.length >= limit) break;
+  }
+
+  return mapped;
 }
 
 const LEGACY_SEED_CUSTOMER_IDS = new Set(['CUST-101', 'CUST-102', 'CUST-103', 'CUST-104']);
@@ -158,51 +263,59 @@ function appendTransactionRecord(trxData, status = 'Lunas') {
 }
 
 async function persistTransactionToBackend(trxData) {
-  const apiBase = import.meta.env?.VITE_API_URL || '';
-  if (!apiBase) return null;
-
   try {
-    const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/transactions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(trxData),
+    const response = await api.post('/transactions', {
+      nota: trxData.nota,
+      pelanggan: trxData.pelanggan,
+      noHp: trxData.noHp,
+      motor: trxData.motor,
+      platNomor: trxData.platNomor,
+      items: trxData.items,
+      metode: trxData.metode,
+      tunai: trxData.tunai,
     });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
+    return { ok: true, data: response.data };
+  } catch (err) {
+    return {
+      ok: false,
+      error: getApiErrorMessage(err, 'Gagal menyimpan transaksi tunai ke server.'),
+    };
   }
 }
 
 async function requestMidtransPayment(trxData) {
-  const apiBase = import.meta.env?.VITE_API_URL || '';
-  if (!apiBase) return null;
-
   try {
-    const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/payments/create`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        order_id: trxData.nota,
-        gross_amount: trxData.subtotal,
-        payment_method: trxData.metode,
-        customer_name: trxData.pelanggan,
-        customer_phone: trxData.noHp,
-        items: trxData.items,
-      }),
+    const response = await api.post('/payments/create', {
+      order_id: trxData.nota,
+      gross_amount: trxData.subtotal,
+      payment_method: trxData.metode,
+      customer_name: trxData.pelanggan,
+      customer_phone: trxData.noHp,
+      motor: trxData.motor,
+      platNomor: trxData.platNomor,
+      items: trxData.items,
     });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      return { error: data?.message || 'Gagal membuat transaksi Midtrans' };
-    }
-    return data;
+    return { ok: true, data: response.data };
+  } catch (err) {
+    return {
+      ok: false,
+      error: getApiErrorMessage(err, 'Gagal membuat transaksi Midtrans.'),
+    };
+  }
+}
+
+async function fetchMidtransPaymentStatus(orderId) {
+  try {
+    const response = await api.get(`/payments/${encodeURIComponent(orderId)}/status`);
+    return response.data?.data || null;
   } catch {
     return null;
   }
 }
 
 function QrisVisualMatrix({ seedCode }) {
-  const hash = seedCode
+  const safeSeed = String(seedCode || 'MM');
+  const hash = safeSeed
     .split('')
     .reduce((acc, ch, idx) => acc + ch.charCodeAt(0) * (idx + 7), 0);
 
@@ -273,7 +386,8 @@ export default function TransaksiKasir() {
   const [categories, setCategories] = useState(() => {
     try {
       const saved = localStorage.getItem(CATEGORY_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : DEFAULT_CATEGORIES;
+      const parsed = saved ? JSON.parse(saved) : DEFAULT_CATEGORIES;
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_CATEGORIES;
     } catch {
       return DEFAULT_CATEGORIES;
     }
@@ -307,8 +421,10 @@ export default function TransaksiKasir() {
   const [receiptNota, setReceiptNota] = useState(null);
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
   const [paymentFailed, setPaymentFailed] = useState(null);
+  const [apiBasketRecs, setApiBasketRecs] = useState([]);
+  const [isConfirmingPayment, setIsConfirmingPayment] = useState(false);
 
-  const triggerPaymentFailure = ({ mode, code, title, message }) => {
+  const triggerPaymentFailure = ({ mode, code, title, message, trxSnapshot = null }) => {
     setQrisModalData(null);
     setProcessingModalData(null);
     setPaymentFailed({
@@ -316,6 +432,7 @@ export default function TransaksiKasir() {
       code: code || 'ERR_PAYMENT_FAILED',
       title: title || 'Pembayaran Gagal',
       message: message || 'Transaksi tidak berhasil diproses.',
+      trxSnapshot,
     });
   };
 
@@ -324,7 +441,14 @@ export default function TransaksiKasir() {
       const data = getSpareparts() || [];
       setSpareparts(data);
       const savedCats = localStorage.getItem(CATEGORY_STORAGE_KEY);
-      const baseCats = savedCats ? JSON.parse(savedCats) : DEFAULT_CATEGORIES;
+      const baseCats = (() => {
+        try {
+          const parsed = savedCats ? JSON.parse(savedCats) : DEFAULT_CATEGORIES;
+          return Array.isArray(parsed) ? parsed : DEFAULT_CATEGORIES;
+        } catch {
+          return DEFAULT_CATEGORIES;
+        }
+      })();
       const merged = Array.from(
         new Set([...baseCats, ...data.map((d) => d.kategori).filter(Boolean)])
       );
@@ -335,9 +459,21 @@ export default function TransaksiKasir() {
   };
 
   useEffect(() => {
-    loadParts();
-    window.addEventListener('spareparts-updated', loadParts);
-    return () => window.removeEventListener('spareparts-updated', loadParts);
+    let active = true;
+    const syncParts = () => {
+      if (active) loadParts();
+    };
+    syncParts();
+
+    if (getAuthToken()) {
+      fetchSparepartsFromApi().catch(() => {});
+    }
+
+    window.addEventListener('spareparts-updated', syncParts);
+    return () => {
+      active = false;
+      window.removeEventListener('spareparts-updated', syncParts);
+    };
   }, []);
 
   useEffect(() => {
@@ -353,13 +489,16 @@ export default function TransaksiKasir() {
   useEffect(() => {
     if (!qrisModalData) return undefined;
     if (qrisSecondsLeft <= 0) {
-      triggerPaymentFailure({
-        mode: 'QRIS',
-        code: 'ERR_QRIS_EXPIRED',
-        title: 'Pembayaran QRIS Kedaluwarsa',
-        message: 'Waktu pembayaran QRIS (05:00) telah habis sebelum pembayaran dikonfirmasi.',
-      });
-      return undefined;
+      const expireTimer = setTimeout(() => {
+        triggerPaymentFailure({
+          mode: 'QRIS',
+          code: 'ERR_QRIS_EXPIRED',
+          title: 'Pembayaran QRIS Kedaluwarsa',
+          message: 'Waktu pembayaran QRIS (05:00) telah habis sebelum pembayaran dikonfirmasi.',
+          trxSnapshot: qrisModalData,
+        });
+      }, 0);
+      return () => clearTimeout(expireTimer);
     }
     const timer = setInterval(() => {
       setQrisSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
@@ -367,27 +506,152 @@ export default function TransaksiKasir() {
     return () => clearInterval(timer);
   }, [qrisModalData, qrisSecondsLeft]);
 
+  const finalizeTransaction = (trxData) => {
+    if (!trxData) return;
+
+    try {
+      const usedParts = (trxData.items || [])
+        .filter((c) => c.type === 'part')
+        .map((c) => ({ id: c.id, qty: c.qty }));
+
+      if (usedParts.length > 0) {
+        deductSparepartsStock(usedParts);
+        loadParts();
+      }
+
+      if (getAuthToken()) {
+        fetchSparepartsFromApi().catch(() => {});
+      }
+
+      appendTransactionRecord(trxData, 'Lunas');
+
+      const updatedHistory = saveCustomerToHistory({
+        nama: trxData.pelanggan,
+        noHp: trxData.noHp,
+        motor: trxData.motor,
+        platNomor: trxData.platNomor,
+      });
+      if (updatedHistory.length > 0) {
+        setCustomerHistory(updatedHistory);
+      }
+    } catch (err) {
+      console.error('Gagal memproses transaksi atau riwayat pembeli:', err);
+    }
+
+    setReceiptNota(trxData);
+    setQrisModalData(null);
+    setPendingConfirmation(null);
+    setProcessingModalData(null);
+    setProcessingStep('processing');
+    setPaymentFailed(null);
+    setShowSuccessPopup(true);
+
+    setCart([]);
+    setPelanggan('');
+    setNoHp('');
+    setMotor('');
+    setPlatNomor('');
+    setCashReceived('');
+    setSelectedHistoryBadge(null);
+  };
+
+  const finalizeRef = useRef(finalizeTransaction);
+  useEffect(() => {
+    finalizeRef.current = finalizeTransaction;
+  });
+
+  useEffect(() => {
+    if (!qrisModalData) return undefined;
+    const orderId = qrisModalData.orderId || qrisModalData.nota;
+    if (!orderId || !getAuthToken()) return undefined;
+
+    let active = true;
+    const poll = async () => {
+      const statusData = await fetchMidtransPaymentStatus(orderId);
+      if (!active || !statusData) return;
+      if (statusData.payment_status === 'paid') {
+        finalizeRef.current(qrisModalData);
+      } else if (
+        statusData.payment_status === 'failed' ||
+        statusData.payment_status === 'cancelled'
+      ) {
+        triggerPaymentFailure({
+          mode: 'QRIS',
+          code: 'ERR_QRIS_PAYMENT',
+          title: 'Pembayaran QRIS Gagal atau Dibatalkan',
+          message: `Status Midtrans: ${statusData.transaction_status || statusData.payment_status}.`,
+          trxSnapshot: qrisModalData,
+        });
+      }
+    };
+
+    const pollInterval = setInterval(poll, 3500);
+    return () => {
+      active = false;
+      clearInterval(pollInterval);
+    };
+  }, [qrisModalData]);
+
   useEffect(() => {
     if (!processingModalData) {
-      setProcessingStep('processing');
       return undefined;
     }
 
-    setProcessingStep('processing');
+    const orderId = processingModalData.orderId || processingModalData.nota;
+    let active = true;
+
+    const resetStepTimer = setTimeout(() => {
+      if (active) setProcessingStep('processing');
+    }, 0);
 
     const verifyTimer = setTimeout(() => {
-      setProcessingStep('verifying');
-    }, 1200);
+      if (active) setProcessingStep('verifying');
+    }, 900);
 
-    const finishTimer = setTimeout(() => {
-      const trxToFinish = processingModalData;
-      setProcessingModalData(null);
-      finalizeTransaction(trxToFinish);
-    }, 2600);
+    if (!getAuthToken() || !orderId) {
+      const offlineTimer = setTimeout(() => {
+        if (!active) return;
+        const trxToFinish = processingModalData;
+        setProcessingModalData(null);
+        finalizeRef.current(trxToFinish);
+      }, 2200);
+      return () => {
+        active = false;
+        clearTimeout(resetStepTimer);
+        clearTimeout(verifyTimer);
+        clearTimeout(offlineTimer);
+      };
+    }
+
+    const checkStatus = async () => {
+      const statusData = await fetchMidtransPaymentStatus(orderId);
+      if (!active || !statusData) return;
+      if (statusData.payment_status === 'paid') {
+        const trxToFinish = processingModalData;
+        setProcessingModalData(null);
+        finalizeRef.current(trxToFinish);
+      } else if (
+        statusData.payment_status === 'failed' ||
+        statusData.payment_status === 'cancelled'
+      ) {
+        triggerPaymentFailure({
+          mode: processingModalData.metode,
+          code: 'ERR_MIDTRANS_STATUS',
+          title: `Pembayaran ${processingModalData.metode} Gagal`,
+          message: `Status Midtrans: ${statusData.transaction_status || statusData.payment_status}.`,
+          trxSnapshot: processingModalData,
+        });
+      }
+    };
+
+    checkStatus();
+    const pollInterval = setInterval(checkStatus, 3000);
 
     return () => {
+      active = false;
+      clearTimeout(resetStepTimer);
       clearTimeout(verifyTimer);
-      clearTimeout(finishTimer);
+      clearInterval(pollInterval);
     };
   }, [processingModalData]);
 
@@ -430,10 +694,37 @@ export default function TransaksiKasir() {
     setActiveSuggestField(null);
   };
 
-  const basketRecommendations = useMemo(
-    () => getMarketBasketRecommendations(cart, spareparts, 3),
-    [cart, spareparts]
-  );
+  useEffect(() => {
+    if (!getAuthToken() || cart.length === 0 || spareparts.length === 0) {
+      return undefined;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.post('/ai/market-basket/recommend', {
+          items: cart.map((c) => c.nama).filter(Boolean),
+          top_k: 3,
+        });
+        if (!active) return;
+        const mapped = mapApiMarketBasketRecommendations(res.data, cart, spareparts, 3);
+        setApiBasketRecs(mapped);
+      } catch {
+        if (active) setApiBasketRecs([]);
+      }
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [cart, spareparts]);
+
+  const basketRecommendations = useMemo(() => {
+    if (cart.length === 0) return [];
+    if (apiBasketRecs.length > 0) return apiBasketRecs;
+    return getMarketBasketRecommendations(cart, spareparts, 3);
+  }, [cart, spareparts, apiBasketRecs]);
 
   const handleAddManualService = () => {
     const trimmedName = serviceName.trim();
@@ -535,49 +826,6 @@ export default function TransaksiKasir() {
     });
   };
 
-  const finalizeTransaction = (trxData) => {
-    try {
-      const usedParts = trxData.items
-        .filter((c) => c.type === 'part')
-        .map((c) => ({ id: c.id, qty: c.qty }));
-
-      if (usedParts.length > 0) {
-        deductSparepartsStock(usedParts);
-        loadParts();
-      }
-
-      appendTransactionRecord(trxData, 'Lunas');
-      void persistTransactionToBackend(trxData);
-
-      const updatedHistory = saveCustomerToHistory({
-        nama: trxData.pelanggan,
-        noHp: trxData.noHp,
-        motor: trxData.motor,
-        platNomor: trxData.platNomor,
-      });
-      if (updatedHistory.length > 0) {
-        setCustomerHistory(updatedHistory);
-      }
-    } catch (err) {
-      console.error('Gagal memproses transaksi atau riwayat pembeli:', err);
-    }
-
-    setReceiptNota(trxData);
-    setQrisModalData(null);
-    setPendingConfirmation(null);
-    setProcessingModalData(null);
-    setPaymentFailed(null);
-    setShowSuccessPopup(true);
-
-    setCart([]);
-    setPelanggan('');
-    setNoHp('');
-    setMotor('');
-    setPlatNomor('');
-    setCashReceived('');
-    setSelectedHistoryBadge(null);
-  };
-
   const startPaymentProcessing = (trxData) => {
     setQrisModalData(null);
     setPendingConfirmation(null);
@@ -585,64 +833,106 @@ export default function TransaksiKasir() {
   };
 
   const handleConfirmPayment = async () => {
-    if (!pendingConfirmation) return;
+    if (!pendingConfirmation || isConfirmingPayment) return;
 
-    if (pendingConfirmation.metode === 'QRIS') {
+    if (pendingConfirmation.metode === 'QRIS' || pendingConfirmation.metode === 'VA BCA') {
+      const selectedMode = pendingConfirmation.metode;
+      setIsConfirmingPayment(true);
       const midtransResp = await requestMidtransPayment(pendingConfirmation);
-      if (midtransResp?.error) {
+      setIsConfirmingPayment(false);
+
+      if (!midtransResp?.ok) {
         triggerPaymentFailure({
-          mode: 'QRIS',
-          code: 'ERR_MIDTRANS_QRIS',
-          title: 'Gagal Membuat QRIS Midtrans',
-          message: midtransResp.error,
+          mode: selectedMode,
+          code: selectedMode === 'QRIS' ? 'ERR_MIDTRANS_QRIS' : 'ERR_MIDTRANS_VA',
+          title:
+            selectedMode === 'QRIS'
+              ? 'Gagal Membuat QRIS Midtrans'
+              : 'Gagal Membuat Virtual Account',
+          message: midtransResp?.error || 'Gagal membuat transaksi Midtrans.',
+          trxSnapshot: pendingConfirmation,
         });
         return;
       }
 
-      if (midtransResp?.snap_token && window.snap?.pay) {
-        const trx = pendingConfirmation;
+      const payload = midtransResp.data || {};
+      const orderId = payload.order_id || pendingConfirmation.nota;
+      const snapToken = payload.snap_token;
+      const redirectUrl = payload.redirect_url || '';
+
+      if (snapToken) {
+        await loadMidtransSnapScript();
+      }
+
+      if (snapToken && window.snap?.pay) {
+        const trx = {
+          ...pendingConfirmation,
+          nota: orderId,
+          orderId,
+          redirectUrl,
+        };
         setPendingConfirmation(null);
-        window.snap.pay(midtransResp.snap_token, {
+        window.snap.pay(snapToken, {
           onSuccess: () => finalizeTransaction(trx),
           onPending: () => {
             appendTransactionRecord(trx, 'Menunggu');
-            setPendingConfirmation(null);
+            startPaymentProcessing(trx);
           },
           onError: () =>
             triggerPaymentFailure({
-              mode: 'QRIS',
-              code: 'ERR_QRIS_PAYMENT',
-              title: 'Pembayaran QRIS Gagal',
-              message: 'Transaksi QRIS ditolak atau gagal diproses Midtrans.',
+              mode: selectedMode,
+              code: selectedMode === 'QRIS' ? 'ERR_QRIS_PAYMENT' : 'ERR_MIDTRANS_VA',
+              title: `Pembayaran ${selectedMode} Gagal`,
+              message: `Transaksi ${selectedMode} ditolak atau gagal diproses Midtrans.`,
+              trxSnapshot: trx,
             }),
         });
         return;
       }
 
-      setQrisSecondsLeft(300);
-      setQrisModalData({
+      if (selectedMode === 'QRIS') {
+        setQrisSecondsLeft(300);
+        setQrisModalData({
+          ...pendingConfirmation,
+          nota: orderId,
+          orderId,
+          redirectUrl,
+          qrImageUrl: payload.qr_url || payload.actions?.[0]?.url || '',
+          vaNumber: payload.va_number || '',
+        });
+        setPendingConfirmation(null);
+        return;
+      }
+
+      startPaymentProcessing({
         ...pendingConfirmation,
-        qrImageUrl: midtransResp?.qr_url || midtransResp?.actions?.[0]?.url || '',
-        vaNumber: midtransResp?.va_number || '',
+        nota: orderId,
+        orderId,
+        redirectUrl,
+        vaNumber: payload.va_number || '',
       });
-      setPendingConfirmation(null);
       return;
     }
 
-    if (pendingConfirmation.metode === 'VA BCA') {
-      const midtransResp = await requestMidtransPayment(pendingConfirmation);
-      if (midtransResp?.error) {
+    if (getAuthToken()) {
+      setIsConfirmingPayment(true);
+      const cashResp = await persistTransactionToBackend(pendingConfirmation);
+      setIsConfirmingPayment(false);
+
+      if (!cashResp?.ok) {
         triggerPaymentFailure({
-          mode: 'VA BCA',
-          code: 'ERR_MIDTRANS_VA',
-          title: 'Gagal Membuat Virtual Account',
-          message: midtransResp.error,
+          mode: 'Tunai',
+          code: 'ERR_CASH_TRANSACTION',
+          title: 'Gagal Menyimpan Transaksi Tunai',
+          message: cashResp?.error || 'Transaksi tunai gagal diproses oleh server.',
+          trxSnapshot: pendingConfirmation,
         });
         return;
       }
-      startPaymentProcessing({
+
+      finalizeTransaction({
         ...pendingConfirmation,
-        vaNumber: midtransResp?.va_number || '',
+        nota: cashResp.data?.data?.id || pendingConfirmation.nota,
       });
       return;
     }
@@ -731,20 +1021,25 @@ export default function TransaksiKasir() {
         retryLabel={paymentFailed?.mode === 'QRIS' ? 'Buat Ulang QRIS' : 'Coba VA Lagi'}
         onRetry={() => {
           const failedMode = paymentFailed?.mode;
+          const snapshot = paymentFailed?.trxSnapshot;
           setPaymentFailed(null);
-          if (failedMode === 'QRIS' && subtotal > 0) {
+          if (failedMode === 'QRIS' && (snapshot?.subtotal || subtotal) > 0) {
             setQrisSecondsLeft(300);
             setQrisModalData({
-              nota: `MM-RETRY-${Date.now().toString().slice(-4)}`,
-              pelanggan: pelanggan.trim() || 'Pelanggan Umum',
-              subtotal,
+              ...(snapshot || {}),
+              nota: snapshot?.nota || `MM-RETRY-${Date.now().toString().slice(-4)}`,
+              pelanggan: snapshot?.pelanggan || pelanggan.trim() || 'Pelanggan Umum',
+              items: snapshot?.items || [...cart],
+              subtotal: snapshot?.subtotal || subtotal,
             });
-          } else if (failedMode === 'VA BCA' && subtotal > 0) {
+          } else if (failedMode === 'VA BCA' && (snapshot?.subtotal || subtotal) > 0) {
             setProcessingModalData({
-              nota: `MM-RETRY-${Date.now().toString().slice(-4)}`,
-              pelanggan: pelanggan.trim() || 'Pelanggan Umum',
+              ...(snapshot || {}),
+              nota: snapshot?.nota || `MM-RETRY-${Date.now().toString().slice(-4)}`,
+              pelanggan: snapshot?.pelanggan || pelanggan.trim() || 'Pelanggan Umum',
+              items: snapshot?.items || [...cart],
               metode: 'VA BCA',
-              subtotal,
+              subtotal: snapshot?.subtotal || subtotal,
             });
           }
         }}
@@ -1469,22 +1764,34 @@ export default function TransaksiKasir() {
                 </span>
               </div>
 
-              <div className="pt-1 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setQrisModalData(null)}
-                  className="flex-1 h-9 rounded-lg bg-[#F4F5F7] hover:bg-[#260000]/10 active:scale-[0.98] text-[#260000] font-bold text-xs transition-all duration-150 cursor-pointer outline-none"
-                >
-                  Ganti Metode
-                </button>
-                <button
-                  type="button"
-                  onClick={() => startPaymentProcessing(qrisModalData)}
-                  className="flex-2 h-9 px-3 rounded-lg bg-[#FFE100] hover:bg-[#f2d500] active:scale-[0.98] text-[#260000] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 shadow-2xs transition-all duration-150 cursor-pointer outline-none"
-                >
-                  <CheckCircle2 size={14} />
-                  <span>Pembayaran QRIS Diterima</span>
-                </button>
+              <div className="pt-1 flex flex-col gap-2">
+                {qrisModalData.redirectUrl && (
+                  <a
+                    href={qrisModalData.redirectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full h-9 rounded-lg bg-[#260000] hover:bg-[#8C0000] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    Buka Halaman Pembayaran Midtrans
+                  </a>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQrisModalData(null)}
+                    className="flex-1 h-9 rounded-lg bg-[#F4F5F7] hover:bg-[#260000]/10 active:scale-[0.98] text-[#260000] font-bold text-xs transition-all duration-150 cursor-pointer outline-none"
+                  >
+                    Ganti Metode
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startPaymentProcessing(qrisModalData)}
+                    className="flex-2 h-9 px-3 rounded-lg bg-[#FFE100] hover:bg-[#f2d500] active:scale-[0.98] text-[#260000] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 shadow-2xs transition-all duration-150 cursor-pointer outline-none"
+                  >
+                    <CheckCircle2 size={14} />
+                    <span>Cek Status Pembayaran</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1569,6 +1876,26 @@ export default function TransaksiKasir() {
                     {formatRupiah(processingModalData.subtotal)}
                   </span>
                 </div>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-1">
+                {processingModalData.redirectUrl && (
+                  <a
+                    href={processingModalData.redirectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full h-9 rounded-lg bg-[#260000] hover:bg-[#8C0000] text-white font-bold text-xs inline-flex items-center justify-center transition"
+                  >
+                    Buka Halaman Pembayaran Midtrans
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setProcessingModalData(null)}
+                  className="w-full h-9 rounded-lg bg-[#F4F5F7] hover:bg-gray-200 text-[#260000] font-bold text-xs transition cursor-pointer outline-none"
+                >
+                  Tutup &amp; Lanjutkan Nanti
+                </button>
               </div>
             </div>
           </div>
