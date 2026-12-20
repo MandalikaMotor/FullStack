@@ -30,7 +30,7 @@ export default function AuthLayout({
       <div className="relative overflow-hidden lg:w-1/2 bg-[#260000] text-white p-6 sm:p-10 lg:p-14 flex flex-col justify-between">
         {/* 1. Gambar Latar */}
         <img
-          src="\public\bengkel-bg.jpg"
+          src="\bengkel-bg.jpg"
           alt="Bengkel Mandalika Motor"
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
