@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: 'http://localhost:3000/api',
+  baseURL: import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3000/api' : 'https://fullstack-production-54743a86.up.railway.app/api'),
   headers: {
     'Content-Type': 'application/json',
   },
@@ -17,3 +17,4 @@ api.interceptors.request.use((config) => {
 });
 
 export default api;
+
