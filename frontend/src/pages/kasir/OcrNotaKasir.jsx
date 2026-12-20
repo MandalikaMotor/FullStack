@@ -308,7 +308,7 @@ export default function OcrNotaKasir() {
     }, 220);
 
     try {
-      const apiBase = import.meta.env?.VITE_API_URL || '';
+      const apiBase = (import.meta.env?.VITE_API_URL || '').replace(/\/api\/?$/, '');
       if (apiBase && selectedFile) {
         const formData = new FormData();
         formData.append('file', selectedFile);
