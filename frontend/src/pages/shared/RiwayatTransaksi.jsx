@@ -9,7 +9,6 @@ import {
   FileText,
   X,
   QrCode,
-  MessageCircle,
   Download,
   Printer,
   Lock,
@@ -384,12 +383,6 @@ export default function RiwayatTransaksi() {
     setEndDate(todayStr);
     setSelectedMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
     setSelectedYear(String(now.getFullYear()));
-  };
-
-  const handleShareWhatsApp = (nota) => {
-    const notaCode = nota.fullId || nota.id;
-    const pesan = `Halo ${nota.pelanggan}, berikut rincian nota servis Anda di *Mandalika Motor* (${notaCode}):\nKendaraan: ${nota.kendaraan}\nTotal: *${formatRupiah(nota.total)}*\nStatus: *${(nota.status || '').toUpperCase()}*\nTerima kasih sudah servis!`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(pesan)}`, '_blank');
   };
 
   return (
@@ -812,7 +805,7 @@ export default function RiwayatTransaksi() {
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-2">
-<button
+                <button
                   type="button"
                   onClick={() => printReceiptCopy(selectedNota)}
                   className="py-2.5 rounded-full border-2 border-[#8C0000] text-[#8C0000] hover:bg-[#8C0000] hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"

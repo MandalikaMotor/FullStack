@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { IdCard, User, Smartphone, Lock, Eye, EyeOff, Check, Info } from 'lucide-react';
+import { IdCard, User, Smartphone, Lock, Eye, EyeOff, Check } from 'lucide-react';
 import AuthLayout from '../../layouts/AuthLayout';
 
 export default function Register() {
@@ -278,12 +278,6 @@ export default function Register() {
                 Menunggu persetujuan
               </span>
             </div>
-          </div>
-
-          {/* Info Notifikasi WhatsApp */}
-          <div className="mt-4 bg-[#FFF6C7] text-[#664D00] px-4 py-3 rounded-xl flex items-center justify-center gap-2 text-xs font-semibold">
-            <Info size={16} className="shrink-0" />
-            <span>Kamu akan menerima notifikasi WhatsApp saat akun aktif.</span>
           </div>
 
           <Link
