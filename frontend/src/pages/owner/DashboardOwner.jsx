@@ -482,7 +482,7 @@ export default function DashboardOwner() {
 
   const currentPeriod = useMemo(() => {
     if (period === 'Hari') {
-      return createEmptyPeriodData(`Hari Ini Â· ${formatDateIndo(todayIso)}`);
+      return createEmptyPeriodData(`Hari Ini · ${formatDateIndo(todayIso)}`);
     }
     if (period === 'Minggu') {
       return createEmptyPeriodData('7 Hari Terakhir');
@@ -562,7 +562,7 @@ export default function DashboardOwner() {
       id: 'transaksi',
       title: 'Total Transaksi',
       value: currentPeriod.jumlahTransaksi,
-      subtitle: `${currentPeriod.deltaTransaksi} Â· Rata-rata ${currentPeriod.rataNilaiNota}`,
+      subtitle: `${currentPeriod.deltaTransaksi} · Rata-rata ${currentPeriod.rataNilaiNota}`,
       isAlert: false,
     },
     {
@@ -601,7 +601,7 @@ export default function DashboardOwner() {
         <div>
           <h2 className="text-xl font-extrabold text-[#260000]">Main Dashboard</h2>
           <p className="text-xs text-[#260000]/65 mt-0.5">
-            {currentPeriod.periodeLabel} Â· Klik kartu di bawah untuk memfokuskan bagian terkait
+            {currentPeriod.periodeLabel} · Klik kartu di bawah untuk memfokuskan bagian terkait
           </p>
         </div>
 

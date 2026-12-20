@@ -566,7 +566,7 @@ export default function TransaksiKasir() {
       noHp: noHp.trim() || '-',
       motor: motor.trim() || 'Motor',
       platNomor: normalizePlate(platNomor),
-      kendaraan: `${motor.trim() || 'Motor'} ${platNomor ? `Â· ${normalizePlate(platNomor)}` : ''}`,
+      kendaraan: `${motor.trim() || 'Motor'} ${platNomor ? `· ${normalizePlate(platNomor)}` : ''}`,
       items: [...cart],
       subtotal,
       metode: paymentMethod,
@@ -804,7 +804,7 @@ export default function TransaksiKasir() {
                 )}
               </div>
               <p className="text-[11px] text-[#260000]/70 truncate mt-0.5">
-                {rec.motor} Â· {rec.noHp}
+                {rec.motor} · {rec.noHp}
               </p>
             </div>
             <div className="text-right shrink-0">
@@ -1733,7 +1733,7 @@ export default function TransaksiKasir() {
                     Pembayaran Berhasil
                   </h3>
                   <p className="text-[11px] text-[#FFE100] font-semibold">
-                    No. Nota: {receiptNota.nota} Â· Diproses oleh {receiptNota.role} (
+                    No. Nota: {receiptNota.nota} · Diproses oleh {receiptNota.role} (
                     {receiptNota.kasir})
                   </p>
                 </div>
@@ -1752,7 +1752,7 @@ export default function TransaksiKasir() {
               <div className="flex items-center justify-between px-3.5 py-2 rounded-lg bg-[#F4F5F7] border border-[#260000]/12 text-[#260000] font-bold">
                 <span>Status Pembayaran</span>
                 <span className="px-2.5 py-0.5 rounded bg-[#FFE100] text-[#260000] text-[11px] font-extrabold">
-                  LUNAS Â· {receiptNota.metode}
+                  LUNAS · {receiptNota.metode}
                 </span>
               </div>
 

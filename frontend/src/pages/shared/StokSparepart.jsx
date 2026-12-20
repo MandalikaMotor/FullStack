@@ -160,7 +160,7 @@ function drawRestockCanvasFooter(
   ctx.fillStyle = '#6B7280';
   ctx.font = '600 12px sans-serif';
   ctx.fillText(
-    `Dicetak oleh ${printedBy} Â· Mandalika Motor (${paperSize} - ${orientation})`,
+    `Dicetak oleh ${printedBy} · Mandalika Motor (${paperSize} - ${orientation})`,
     48,
     footerY
   );
@@ -941,7 +941,7 @@ const [hargaBeli, setHargaBeli] = useState('');
     let kb = 240 + restockPdfRows.length * 12;
     if (includeRestockKpi) kb += 45;
     if (includeSafeItems) kb += 80;
-    return `Â± ${kb} KB`;
+    return `± ${kb} KB`;
   }, [restockPdfRows.length, includeRestockKpi, includeSafeItems]);
 
   const handleDownloadRestockPdf = async () => {
@@ -1787,7 +1787,7 @@ const [hargaBeli, setHargaBeli] = useState('');
 
                       <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between text-[10px] text-gray-400">
                         <span>
-                          Dicetak oleh {displayName} Â· Mandalika Motor ({paperSize} - {orientation})
+                          Dicetak oleh {displayName} · Mandalika Motor ({paperSize} - {orientation})
                         </span>
                         <span>
                           Halaman 1 / {totalViewerPages}
@@ -1872,7 +1872,7 @@ const [hargaBeli, setHargaBeli] = useState('');
 
                         <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between text-[10px] text-gray-400">
                           <span>
-                            Dicetak oleh {displayName} Â· Mandalika Motor ({paperSize} - {orientation})
+                            Dicetak oleh {displayName} · Mandalika Motor ({paperSize} - {orientation})
                           </span>
                           <span>
                             Halaman 2 / {totalViewerPages}
@@ -2017,7 +2017,7 @@ const [hargaBeli, setHargaBeli] = useState('');
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}
         title="Hapus Suku Cadang"
-        subtitle={deleteTarget ? `${deleteTarget.kode} Â· ${deleteTarget.kategori}` : ''}
+        subtitle={deleteTarget ? `${deleteTarget.kode} · ${deleteTarget.kategori}` : ''}
         message="Apakah Anda yakin ingin menghapus suku cadang berikut dari daftar gudang?"
         itemName={deleteTarget?.nama}
         confirmLabel="Ya, Hapus Barang"

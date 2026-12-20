@@ -10,7 +10,6 @@ import {
   FileText,
   X,
   QrCode,
-  MessageCircle,
   Download,
   Printer,
   Lock,
@@ -265,11 +264,6 @@ export default function RiwayatTransaksi() {
     setSelectedYear(String(now.getFullYear()));
   };
 
-  const handleShareWhatsApp = (nota) => {
-    const notaCode = nota.fullId || nota.id;
-    const pesan = `Halo ${nota.pelanggan}, berikut rincian nota servis Anda di *Mandalika Motor* (${notaCode}):\nKendaraan: ${nota.kendaraan}\nTotal: *${formatRupiah(nota.total)}*\nStatus: *${(nota.status || '').toUpperCase()}*\nTerima kasih sudah servis!`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(pesan)}`, '_blank');
-  };
 
   return (
     <div className="space-y-5">
@@ -690,15 +684,7 @@ export default function RiwayatTransaksi() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleShareWhatsApp(selectedNota)}
-                  className="py-2.5 rounded-full bg-[#FFE100] hover:bg-[#f5d800] text-[#260000] font-extrabold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <MessageCircle size={15} />
-                  <span>WhatsApp</span>
-                </button>
+              <div className="grid grid-cols-2 gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
