@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+﻿import { useState, useEffect, useMemo } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -28,13 +28,12 @@ import {
   Tooltip,
   LabelList,
 } from 'recharts';
-import { requestAIAnomalyDetailAnalysis } from '../../services/aiAnomalyService';
+import { fetchAnomalies, requestAIAnomalyDetailAnalysis, updateAnomalyReview } from '../../services/aiAnomalyService';
 import { formatRupiah } from '../../utils/formatRupiah';
 import CustomSelect from '../../components/CustomSelect';
 import FailureBanner from '../../components/FailureBanner';
 
 const PERIOD_OPTIONS = ['7 hari terakhir', '14 hari terakhir', '30 hari terakhir'];
-const ANOMALY_STORAGE_KEY = 'mandalika_anomalies_v1';
 
 const ANOMALY_CATEGORIES = [
   'Ketidaksesuaian Nominal',
@@ -77,71 +76,6 @@ const GROUP_SECTIONS = [
   },
 ];
 
-const DEFAULT_SEED_ANOMALIES = [
-  {
-    id: 'ANM-101',
-    kategori: 'Ketidaksesuaian Nominal',
-    kategoriSingkat: 'Nominal',
-    nomorTransaksi: 'MM-1218-204',
-    tanggalWaktu: '18 Des 2026 · 14:20',
-    hari: 'Jum',
-    totalTagihan: 485000,
-    nominalDiterima: 420000,
-    selisih: 65000,
-    metodePembayaran: 'Tunai',
-    kasir: 'Rina',
-    statusPembayaran: 'Lunas',
-    status: 'Belum Ditinjau',
-    deskripsiSingkat: 'Uang diterima lebih rendah dari total tagihan nota',
-    analisisAI: '',
-  },
-  {
-    id: 'ANM-102',
-    kategori: 'Jumlah Barang Tidak Biasa',
-    kategoriSingkat: 'Qty',
-    nomorTransaksi: 'MM-1217-118',
-    tanggalWaktu: '17 Des 2026 · 16:05',
-    hari: 'Kam',
-    totalTagihan: 960000,
-    nominalDiterima: 960000,
-    selisih: 0,
-    metodePembayaran: 'QRIS',
-    kasir: 'Budi',
-    statusPembayaran: 'Lunas',
-    status: 'Belum Ditinjau',
-    deskripsiSingkat: 'Pembelian 12 botol oli dalam satu transaksi servis',
-    analisisAI: '',
-  },
-  {
-    id: 'ANM-103',
-    kategori: 'Penjualan di Bawah Modal',
-    kategoriSingkat: 'Margin',
-    nomorTransaksi: 'MM-1216-089',
-    tanggalWaktu: '16 Des 2026 · 11:40',
-    hari: 'Rab',
-    totalTagihan: 135000,
-    nominalDiterima: 135000,
-    selisih: 0,
-    metodePembayaran: 'VA BCA',
-    kasir: 'Rina',
-    statusPembayaran: 'Lunas',
-    status: 'Selesai',
-    deskripsiSingkat: 'Harga kampas rem tercatat di bawah harga beli gudang',
-    analisisAI: 'Terdeteksi diskon manual di bawah HPP. Disarankan cek otorisasi kasir.',
-  },
-];
-
-function loadInitialAnomalies() {
-  try {
-    const raw = localStorage.getItem(ANOMALY_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch {}
-  return DEFAULT_SEED_ANOMALIES;
-}
-
 function CustomTrendTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;
   const row = payload[0].payload;
@@ -154,7 +88,7 @@ function CustomTrendTooltip({ active, payload }) {
 }
 
 export default function DeteksiAnomali() {
-  const [anomalies, setAnomalies] = useState(() => loadInitialAnomalies());
+  const [anomalies, setAnomalies] = useState([]);
 
   const [viewMode, setViewMode] = useState('overview');
   const [selectedAnomalyId, setSelectedAnomalyId] = useState(null);
@@ -170,35 +104,25 @@ export default function DeteksiAnomali() {
   const [decisionPopup, setDecisionPopup] = useState(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(ANOMALY_STORAGE_KEY, JSON.stringify(anomalies));
-    } catch {}
-  }, [anomalies]);
+    const days = Number.parseInt(period, 10) || 7;
 
-  useEffect(() => {
-    const apiBase = import.meta.env?.VITE_API_URL || '';
-    if (!apiBase) return;
-
-    fetch(`${apiBase.replace(/\/$/, '')}/api/anomalies`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const rows = Array.isArray(data) ? data : data?.data;
-        if (Array.isArray(rows) && rows.length > 0) {
-          setAnomalies(rows);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    fetchAnomalies(days)
+      .then(setAnomalies)
+      .catch((error) => {
+        console.error('Gagal mengambil data anomali:', error);
+        triggerAnomalyFailure('ERR_ANOMALY_API');
+      });
+  }, [period]);
 
   const selectedAnomaly = useMemo(
     () => anomalies.find((a) => a.id === selectedAnomalyId) || null,
     [anomalies, selectedAnomalyId]
   );
 
-  const triggerAnomalyFailure = (customCode = 'ERR_ANOMALY_AI') => {
+  function triggerAnomalyFailure(customCode = 'ERR_ANOMALY_AI') {
     setAnomalyBannerFailed(true);
     console.warn('[ANOMALY FAILED]', customCode);
-  };
+  }
 
   const openDetail = (anomalyId) => {
     setSelectedAnomalyId(anomalyId);
@@ -218,7 +142,7 @@ export default function DeteksiAnomali() {
     try {
       let analysisText = '';
       if (typeof requestAIAnomalyDetailAnalysis === 'function') {
-        analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly);
+        analysisText = await requestAIAnomalyDetailAnalysis(selectedAnomaly.transactionId);
       }
       if (!analysisText) {
         analysisText = `Transaksi ${selectedAnomaly.nomorTransaksi} pada kategori "${selectedAnomaly.kategori}" memiliki selisih ${formatRupiah(
@@ -242,24 +166,35 @@ export default function DeteksiAnomali() {
     setDecisionPopup({ type: decisionType });
   };
 
-  const handleConfirmDecision = () => {
+  const handleConfirmDecision = async () => {
     if (!selectedAnomaly || !decisionPopup) return;
+
     const { type } = decisionPopup;
-    const keputusanOwner = type === 'valid' ? 'Bukan Anomali' : 'Anomali Dikonfirmasi';
 
-    setAnomalies((prev) =>
-      prev.map((item) =>
-        item.id === selectedAnomaly.id
-          ? {
-              ...item,
-              status: 'Selesai',
-              keputusanOwner,
-            }
-          : item
-      )
-    );
+    try {
+      await updateAnomalyReview(selectedAnomaly.id, type);
 
-    setDecisionPopup(null);
+      const keputusanOwner = type === 'valid'
+        ? 'Bukan Anomali'
+        : 'Anomali Dikonfirmasi';
+
+      setAnomalies((prev) =>
+        prev.map((item) =>
+          item.id === selectedAnomaly.id
+            ? {
+                ...item,
+                status: 'Selesai',
+                keputusanOwner,
+              }
+            : item
+        )
+      );
+
+      setDecisionPopup(null);
+    } catch (error) {
+      console.error('Gagal menyimpan keputusan Owner:', error);
+      triggerAnomalyFailure('ERR_ANOMALY_REVIEW');
+    }
   };
 
   const summaryCounts = useMemo(() => {
@@ -927,3 +862,5 @@ export default function DeteksiAnomali() {
     </div>
   );
 }
+
+

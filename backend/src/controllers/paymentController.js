@@ -1,5 +1,6 @@
-﻿const { snap } = require('../config/midtrans');
+const { snap } = require('../config/midtrans');
 const pool = require('../config/postgres');
+const { analyzeTransactionAnomaly } = require('./anomalyController');
 
 const createPayment = async (req, res) => {
   const {
@@ -275,21 +276,72 @@ const createPayment = async (req, res) => {
     }
 
     if (transactionId) {
+      let failureClient;
+
       try {
-        await pool.query(
-          `UPDATE app.transactions
-           SET payment_status = 'failed', updated_at = NOW()
-           WHERE id = $1 AND payment_status = 'pending'`,
+        failureClient = await pool.connect();
+        await failureClient.query('BEGIN');
+
+        const transactionResult = await failureClient.query(
+          `SELECT id, payment_id, payment_status
+           FROM app.transactions
+           WHERE id = $1
+           FOR UPDATE`,
           [transactionId]
         );
-        await pool.query(
-          `UPDATE app.payments
-           SET transaction_status = 'failed', updated_at = NOW()
-           WHERE order_id = $1`,
-          [order_id.trim()]
-        );
+
+        if (
+          transactionResult.rows.length > 0 &&
+          transactionResult.rows[0].payment_status === 'pending'
+        ) {
+          const itemsResult = await failureClient.query(
+            `SELECT spare_part_id, SUM(quantity)::INTEGER AS quantity
+             FROM app.transaction_items
+             WHERE transaction_id = $1
+               AND item_type = 'spare_part'
+               AND spare_part_id IS NOT NULL
+             GROUP BY spare_part_id`,
+            [transactionId]
+          );
+
+          for (const item of itemsResult.rows) {
+            const releaseResult = await failureClient.query(
+              `UPDATE app.spare_parts
+               SET reserved_stock = reserved_stock - $1,
+                   updated_at = NOW()
+               WHERE id = $2 AND reserved_stock >= $1
+               RETURNING id`,
+              [item.quantity, item.spare_part_id]
+            );
+
+            if (releaseResult.rowCount !== 1) {
+              throw new Error('Gagal melepas reservasi stok pembayaran.');
+            }
+          }
+
+          await failureClient.query(
+            `UPDATE app.transactions
+             SET payment_status = 'failed', updated_at = NOW()
+             WHERE id = $1`,
+            [transactionId]
+          );
+
+          await failureClient.query(
+            `UPDATE app.payments
+             SET transaction_status = 'failed', updated_at = NOW()
+             WHERE id = $1`,
+            [transactionResult.rows[0].payment_id]
+          );
+        }
+
+        await failureClient.query('COMMIT');
       } catch (updateError) {
+        if (failureClient) {
+          await failureClient.query('ROLLBACK').catch(() => {});
+        }
         console.error('Payment failure update:', updateError.message);
+      } finally {
+        if (failureClient) failureClient.release();
       }
     }
 
@@ -392,7 +444,8 @@ const handlePaymentNotification = async (req, res) => {
       `SELECT spare_part_id, item_name, quantity
        FROM app.transaction_items
        WHERE transaction_id = $1
-         AND item_type = 'spare_part'`,
+         AND item_type = 'spare_part'
+         AND spare_part_id IS NOT NULL`,
       [transaction.id]
     );
 
@@ -472,6 +525,13 @@ const handlePaymentNotification = async (req, res) => {
     );
 
     await client.query('COMMIT');
+
+    // Analisis AI dijalankan setelah pembayaran QRIS berhasil dikonfirmasi.
+    if (newStatus === 'paid') {
+      analyzeTransactionAnomaly(transaction.id).catch((error) => {
+        console.error('Anomaly background error:', error.message);
+      });
+    }
 
     return res.status(200).json({ success: true });
   } catch (error) {

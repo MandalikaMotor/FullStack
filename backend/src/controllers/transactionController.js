@@ -1,4 +1,5 @@
-const pool = require('../config/postgres');
+﻿const pool = require('../config/postgres');
+const { analyzeTransactionAnomaly } = require('./anomalyController');
 
 const createTransaction = async (req, res) => {
   const {
@@ -64,7 +65,7 @@ const createTransaction = async (req, res) => {
         }
 
         const result = await client.query(
-          `SELECT id, name, purchase_price, selling_price,
+          `SELECT id, sku, name, purchase_price, selling_price,
                   stock, reserved_stock
            FROM app.spare_parts
            WHERE id = $1 AND is_active = TRUE
@@ -101,6 +102,7 @@ const createTransaction = async (req, res) => {
         preparedItems.push({
           type: 'spare_part',
           sparePartId: part.id,
+          sku: part.sku,
           name: part.name,
           quantity,
           unitPrice,
@@ -251,6 +253,11 @@ const createTransaction = async (req, res) => {
 
     await client.query('COMMIT');
 
+    // Analisis AI berjalan terpisah agar transaksi tidak terhambat.
+    analyzeTransactionAnomaly(transaction.id).catch((error) => {
+      console.error('Anomaly background error:', error.message);
+    });
+
     return res.status(201).json({
       success: true,
       message: 'Transaksi tunai berhasil disimpan.',
@@ -388,3 +395,6 @@ waktu: new Date(row.created_at).toLocaleTimeString('id-ID', {
 };
 
 module.exports = { createTransaction, getTransactions };
+
+
+
