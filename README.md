@@ -15,7 +15,16 @@ Aplikasi sudah di-deploy dan bisa diakses di:
 
 **👉 [https://mandalika-motor.vercel.app](https://mandalika-motor.vercel.app/)**
 
-Login memakai akun yang terdaftar di sistem (Owner atau Kasir).
+### 🔑 Akun Demo
+
+Gunakan akun berikut untuk mencoba aplikasi:
+
+| Peran | Username | Password |
+|---|---|---|
+| Owner | `owner` | `7ac537112ad1c63d00b45b099dcd225f5c1b` |
+| Kasir | `irbil` | `MM-1d1c731b65` |
+
+> Akun ini khusus untuk demo dan percobaan. Jangan mengubah atau menghapus data penting saat mencobanya.
 
 ## ✨ Fitur Utama
 
@@ -27,7 +36,7 @@ Login memakai akun yang terdaftar di sistem (Owner atau Kasir).
 | Stok sparepart | Lihat | Kelola | Tambah, ubah, restock, dan hapus hanya untuk Owner |
 | Laporan transaksi | ✅ | ✅ | Periode harian, mingguan, bulanan, atau rentang kustom; bisa dicetak ke PDF |
 | Scan OCR nota | ✅ | — | Unggah foto atau PDF nota (maks. 10 MB) untuk dibaca layanan OCR |
-| Rekomendasi Market Basket | ✅ | ✅ | Saran sparepart tambahan berdasarkan isi keranjang |
+| Rekomendasi Market Basket | ⚠️ | ⚠️ | Saran sparepart tambahan berdasarkan isi keranjang. Belum tampil di versi deploy, lihat [Catatan dan Keterbatasan](#️-catatan-dan-keterbatasan) |
 | Deteksi anomali | — | ✅ | Peninjauan transaksi mencurigakan, dengan penjelasan dari AI |
 | Kelola akun kasir | — | ✅ | Tambah, ubah, reset password, dan hapus akun kasir |
 | Pengaturan | — | ✅ | Profil bengkel, aturan kasir, dan format struk |
@@ -270,6 +279,7 @@ Pembatasan ini dijaga di dua sisi: `ProtectedRoute` di frontend dan `roleMiddlew
 - Halaman **Pengaturan** menyimpan konfigurasi di sisi klien dan belum memakai endpoint backend.
 - Daftar anomali di-cache di `localStorage` (kunci `mandalika_owner_anomalies_v3`) untuk menampilkan lencana jumlah anomali yang belum ditinjau.
 - Metode pembayaran yang tersedia saat ini hanya QRIS dan VA BCA.
+- **Rekomendasi Market Basket belum tampil di versi deploy.** Backend berhasil menghubungi layanan Market Basket, tetapi layanan membalas status `422` (data permintaan ditolak oleh validasi), sehingga panel "Sering dibeli bersamaan" di halaman Pembayaran Kasir tidak muncul. Fitur ini berjalan normal saat dijalankan secara lokal. Penyebab pastinya masih dalam penelusuran. Fitur lain, termasuk transaksi dan pembayaran, tidak terpengaruh. Kegagalan ini tidak menampilkan pesan di antarmuka: frontend hanya mengosongkan rekomendasi dan tidak ada aturan cadangan di sisi klien (`MARKET_BASKET_RULES` masih kosong).
 - Belum ada pengujian otomatis (`npm test` di backend masih placeholder).
 - Jangan pernah meng-commit file `.env`, server key Midtrans, atau kredensial database.
 
