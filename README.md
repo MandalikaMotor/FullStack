@@ -9,6 +9,14 @@ Aplikasi web kasir dan manajemen untuk **Bengkel Mandalika Motor** (jasa servis 
 
 Aplikasi terdiri dari **frontend React (Vite)** dan **backend Express.js** dengan database **PostgreSQL**. Tiga fitur cerdas (OCR nota, rekomendasi Market Basket, dan deteksi anomali) dilayani oleh **layanan AI terpisah** yang dipanggil lewat HTTP oleh backend.
 
+## 🌐 Demo
+
+Aplikasi sudah di-deploy dan bisa diakses di:
+
+**👉 [https://mandalika-motor.vercel.app](https://mandalika-motor.vercel.app/)**
+
+Login memakai akun yang terdaftar di sistem (Owner atau Kasir).
+
 ## ✨ Fitur Utama
 
 | Fitur | Kasir | Owner | Keterangan |
@@ -253,7 +261,7 @@ Pembatasan ini dijaga di dua sisi: `ProtectedRoute` di frontend dan `roleMiddlew
 
 ## 🌐 Deployment
 
-- **Frontend:** build dengan `npm run build` dan deploy folder `dist/` ke Vercel. `vercel.json` sudah mengarahkan semua rute ke `index.html` agar React Router berfungsi. Set `VITE_API_URL` ke URL backend produksi.
+- **Frontend:** saat ini berjalan di Vercel pada [mandalika-motor.vercel.app](https://mandalika-motor.vercel.app/). Untuk deploy sendiri, build dengan `npm run build` dan deploy folder `dist/` ke Vercel. `vercel.json` sudah mengarahkan semua rute ke `index.html` agar React Router berfungsi. Set `VITE_API_URL` ke URL backend produksi.
 - **Backend:** jalankan `npm start` di server Node.js mana pun, dengan semua variabel lingkungan di atas. Set `MIDTRANS_IS_PRODUCTION=true` dan gunakan server key produksi saat siap live.
 
 ## ⚠️ Catatan dan Keterbatasan
