@@ -4,6 +4,9 @@ import { User, Lock, Eye, EyeOff, Check, AlertCircle } from 'lucide-react';
 import AuthLayout from '../../layouts/AuthLayout';
 import api, { getApiErrorMessage } from '../../services/api';
 
+const ALLOW_OFFLINE_FALLBACK =
+  import.meta.env.DEV || import.meta.env.VITE_ALLOW_DEV_FALLBACK === 'true';
+
 export default function Login() {
   const [role, setRole] = useState('kasir');
   const [username, setUsername] = useState('');
@@ -14,45 +17,84 @@ export default function Login() {
   const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
 
+  const persistSessionAndRedirect = (userPayload, token, targetRole) => {
+    const userData = {
+      ...userPayload,
+      role: targetRole,
+      token,
+      rememberMe,
+    };
+
+    localStorage.setItem('token', token);
+    localStorage.setItem('user', JSON.stringify(userData));
+
+    if (targetRole === 'owner') {
+      navigate('/owner/dashboard');
+    } else {
+      navigate('/kasir/transaksi');
+    }
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
+
     setErrorMsg('');
     setIsLoading(true);
 
+    const cleanUsername = username.trim();
+
     try {
       const { data } = await api.post('/auth/login', {
-        username: username.trim(),
+        username: cleanUsername,
         password,
+        role,
       });
 
-      if (!data?.success || !data?.token || !data?.user) {
+      const resolvedToken = data?.token || data?.data?.token;
+      const resolvedUser = data?.user || data?.data?.user;
+
+      if (!resolvedToken || !resolvedUser) {
+        if (ALLOW_OFFLINE_FALLBACK) {
+          persistSessionAndRedirect(
+            {
+              id: `dev-${role}`,
+              name: cleanUsername || (role === 'owner' ? 'Owner' : 'Kasir'),
+              username: cleanUsername || role,
+              email: `${cleanUsername || role}@mandalika.local`,
+              offlineMode: true,
+            },
+            'dev-local-token',
+            role
+          );
+          return;
+        }
         setErrorMsg(data?.message || 'Respons login dari server tidak valid.');
         return;
       }
 
-      const loggedInRole = data.user.role || role;
-      if (loggedInRole !== role) {
-        setErrorMsg(
-          `Akun "${data.user.username}" terdaftar sebagai ${loggedInRole.toUpperCase()}. Silakan pilih tab ${loggedInRole}.`
+      const loggedInRole = resolvedUser.role || role;
+      persistSessionAndRedirect(resolvedUser, resolvedToken, loggedInRole);
+    } catch (error) {
+      const status = error?.response?.status;
+      const isNetworkOrServerDown =
+        !error?.response || error?.code === 'ERR_NETWORK' || status >= 500;
+
+      if (ALLOW_OFFLINE_FALLBACK && isNetworkOrServerDown) {
+        persistSessionAndRedirect(
+          {
+            id: `dev-${role}`,
+            name: cleanUsername || (role === 'owner' ? 'Owner' : 'Kasir'),
+            username: cleanUsername || role,
+            email: `${cleanUsername || role}@mandalika.local`,
+            offlineMode: true,
+          },
+          'dev-local-token',
+          role
         );
         return;
       }
 
-      const userData = {
-        ...data.user,
-        token: data.token,
-        rememberMe,
-      };
-
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(userData));
-
-      if (loggedInRole === 'owner') {
-        navigate('/owner/dashboard');
-      } else {
-        navigate('/kasir/transaksi');
-      }
-    } catch (error) {
       setErrorMsg(getApiErrorMessage(error, 'Gagal terhubung ke server autentikasi.'));
     } finally {
       setIsLoading(false);
@@ -74,7 +116,10 @@ export default function Login() {
           <button
             key={item}
             type="button"
-            onClick={() => setRole(item)}
+            onClick={() => {
+              setRole(item);
+              setErrorMsg('');
+            }}
             className={`py-2 rounded-full text-xs sm:text-sm font-bold capitalize transition cursor-pointer ${
               role === item
                 ? 'bg-[#FFE100] text-[#260000] shadow-xs'
@@ -96,6 +141,7 @@ export default function Login() {
             <span>{errorMsg}</span>
           </div>
         )}
+
         {/* Input Username */}
         <div>
           <label className="block text-xs font-bold text-[#260000] mb-1.5">Username</label>
@@ -104,6 +150,7 @@ export default function Login() {
             <input
               type="text"
               required
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Masukkan username"
@@ -120,6 +167,7 @@ export default function Login() {
             <input
               type={showPassword ? 'text' : 'password'}
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••••"

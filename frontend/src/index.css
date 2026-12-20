@@ -105,11 +105,14 @@
   }
 
   #mandalika-print-sheet,
-  #mandalika-print-sheet * {
-    visibility: visible;
+  #mandalika-print-sheet *,
+  #mandalika-receipt-print,
+  #mandalika-receipt-print * {
+    visibility: visible !important;
   }
 
-  #mandalika-print-sheet {
+  #mandalika-print-sheet,
+  #mandalika-receipt-print {
     position: absolute !important;
     top: 0 !important;
     left: 0 !important;
