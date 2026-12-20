@@ -1,9 +1,16 @@
-
-const express = require("express");
+const express = require('express');
 const router = express.Router();
 
-const { createPayment } = require("../controllers/paymentController");
+const authMiddleware = require('../middleware/authMiddleware');
 
-router.post("/create", createPayment);
+const {
+  createPayment,
+  handlePaymentNotification,
+  getPaymentStatus,
+} = require('../controllers/paymentController');
+
+router.post('/create', authMiddleware, createPayment);
+router.post('/notification', handlePaymentNotification);
+router.get('/:order_id/status', authMiddleware, getPaymentStatus);
 
 module.exports = router;
